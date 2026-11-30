@@ -8,5 +8,8 @@
     "@types/chrome": "0.3.9",
     "esbuild": "0.28.2",
     "puppeteer": "25.19.0"
+  },
+  "scripts": {
+    "test:native": "node test/native/run.mjs"
   }
 }
