@@ -5,8 +5,9 @@ a chat, an issue or the vault.**
 
 ## Once
 
-### 1. Choose a licence
-Add it as `LICENSE`, then replace the "Licence" part of the README and the note in CONTRIBUTING.md.
+### 1. Licence (optional)
+The owner decided to publish without one (2026-11-30), as with Prep. To add one later, put it
+in `LICENSE`, then replace the "Licence" part of the README and the note in CONTRIBUTING.md.
 
 ### 2. Make the signing key
 It is separate from Prep's updater key. Install [minisign](https://jedisct1.github.io/minisign/),

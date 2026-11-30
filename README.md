@@ -114,4 +114,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), the [protocol](docs/PROTOCOL.md) and
 
 ## Licence
 
-Not chosen yet. Until there is a licence, nobody else has permission to use, change or pass on this code.
+You are welcome to install and use the extension. The source code is public so that anyone can
+read it, but it has no open-source licence.

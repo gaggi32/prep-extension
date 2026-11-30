@@ -47,5 +47,5 @@ read that first and keep it current. Not released yet.
 - A flaky test is a bug to find, not to run again: one showed that the list's order was random.
 
 ## Only the owner can do
-Choose a licence; make the keys and ids; create the repo and make it public; push, tag and
+Make the keys and ids; create the repo and make it public; push, tag and
 release; submit to the stores; test on real browsers, macOS and school sites. Steps: `docs/RELEASING.md`.

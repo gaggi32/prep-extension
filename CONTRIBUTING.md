@@ -1,6 +1,6 @@
 # Contributing
 
-This project has no licence yet, so please open an issue before you write code.
+This project has no open-source licence. Please open an issue before you write code.
 
 ## Only invented content
 
