@@ -6,10 +6,16 @@
   "description": "Choose course materials in the browser and send them to Prep on this computer.",
   "devDependencies": {
     "@types/chrome": "0.3.9",
+    "@types/node": "22.20.7",
     "esbuild": "0.28.2",
-    "puppeteer": "25.19.0"
+    "happy-dom": "21.0.4",
+    "puppeteer": "25.19.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   },
   "scripts": {
-    "test:native": "node test/native/run.mjs"
+    "test:native": "node test/native/run.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src"
   }
 }
