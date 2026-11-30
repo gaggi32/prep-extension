@@ -197,6 +197,7 @@ try {
   // One link to it has a session key and can't be selected.
   await panel.evaluate(() => document.querySelector('input[aria-label="Select gears.pdf"]:enabled').click());
   await until('five selected', async () => (await text('#totals')).includes('5 items selected'));
+  await panel.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await panel.screenshot({ path: path.join(pictures, 'panel-light.png'), fullPage: true });
   await press('Save to Downloads');
   await says('3 saved to Downloads/Prep, 2 failed');
