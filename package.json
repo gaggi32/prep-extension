@@ -19,6 +19,7 @@
     "test": "vitest run src",
     "build": "node scripts/build.mjs",
     "test:browser": "node test/browser/panel.mjs",
-    "test:prep": "node test/browser/prep.mjs"
+    "test:prep": "node test/browser/prep.mjs",
+    "test:scan": "node test/browser/scan.mjs"
   }
 }

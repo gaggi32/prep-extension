@@ -35,6 +35,7 @@
           <button type="button" class="btn" data-how="images">Pictures</button>
           <button type="button" class="btn" data-how="screenshot">Screenshot</button>
           <button type="button" class="btn" id="tabs">Open tabs…</button>
+          <button type="button" class="btn" id="scan-start">Scan a course…</button>
         </div>
         <details>
           <summary>Paste links</summary>
@@ -44,6 +45,13 @@
             <button type="submit" class="btn">Add links</button>
           </form>
         </details>
+      </section>
+
+      <section id="scan" class="card" aria-labelledby="scan-title" hidden>
+        <h2 id="scan-title">Course scan</h2>
+        <p id="scan-status" role="status"></p>
+        <div id="scan-facts"></div>
+        <div id="scan-buttons" class="row"></div>
       </section>
 
       <section class="card" aria-labelledby="list-title">
@@ -60,6 +68,7 @@
           <select id="status" aria-label="Status">
             <option value="all">Any status</option>
             <option value="new">New</option>
+            <option value="changed">Changed</option>
             <option value="failed">Failed</option>
             <option value="sent">Already sent</option>
             <option value="unsupported">Can’t be used</option>
@@ -82,6 +91,9 @@
         </p>
         <h3>Sites the extension has access to</h3>
         <ul id="sites" class="items"></ul>
+        <h3>Scan history</h3>
+        <p id="history"></p>
+        <button type="button" class="btn btn--small" id="clear-history">Clear history</button>
       </details>
     </main>
 

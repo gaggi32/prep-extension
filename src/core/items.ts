@@ -22,6 +22,7 @@ export const FETCH_MESSAGES = {
   web_page: 'This link is a web page, not a file. Open it and choose “This page”.',
   empty: 'There is nothing in it.',
   not_saved: 'The browser could not save this file. Look at its downloads list.',
+  needs_browser: 'This page only shows its content in a tab. Open it there and choose “This page”.',
   lost: 'What was collected is gone. Collect it again.',
 } as const;
 

@@ -3,6 +3,7 @@
 
 import type { Item } from './core/items';
 import type { Code, Hello } from './core/protocol';
+import type { Scan } from './core/scan';
 
 export type PrepState = {
   state: 'unknown' | 'connecting' | 'connected' | 'not_paired' | 'problem';
@@ -20,7 +21,10 @@ export type Sending = {
 };
 
 /** `at`: when it was read. Answers can come in another order than they were made. */
-export type State = { at: number; items: Item[]; prep: PrepState; sending: Sending | null };
+export type State = { at: number; items: Item[]; prep: PrepState; sending: Sending | null; scan: ScanState | null; history: number };
+
+/** Without its queue, which can be long. */
+export type ScanState = Omit<Scan, 'queue' | 'seen'> & { waiting: number; check: boolean };
 
 export type Request =
   | { type: 'state' }
@@ -38,10 +42,21 @@ export type Request =
   | { type: 'send'; ids: string[] }
   | { type: 'cancelSending' }
   | { type: 'save'; ids: string[] }
-  | { type: 'showInPrep' };
+  | { type: 'showInPrep' }
+  /** The start page of a scan in this tab, with the scope it would have. */
+  | { type: 'scanPlan'; tabId: number }
+  | { type: 'scanStart'; start: string; path: string; depth: number; pages: number; exclude: string; section: string; wholeSite: boolean }
+  | { type: 'scanResume' }
+  | { type: 'scanPause' }
+  | { type: 'scanStop' }
+  /** The last scan again, to see what is new or changed. */
+  | { type: 'scanCheck' }
+  | { type: 'clearHistory' };
+
+export type Plan = { start: string; path: string; adapter: string; sections: string[]; depth: [number, number]; pages: [number, number] };
 
 /** `text` is this extension's own, never a website's or Prep's. */
-export type Answer = { ok: true; state: State; text?: string; preview?: Preview } | { ok: false; state?: State; text: string };
+export type Answer = { ok: true; state: State; text?: string; preview?: Preview; plan?: Plan } | { ok: false; state?: State; text: string };
 
 export type Preview = { kind: 'text'; text: string; cut: boolean } | { kind: 'image'; url: string } | { kind: 'none'; why: string };
 
@@ -50,9 +65,10 @@ const STRINGS: Record<string, string[]> = {
   rename: ['id', 'name'],
   combine: ['title'],
   preview: ['id'],
+  scanStart: ['start', 'path', 'exclude', 'section'],
 };
 const ID_LISTS = new Set(['select', 'remove', 'combine', 'send', 'save']);
-const PLAIN = new Set(['state', 'pair', 'cancelSending', 'showInPrep']);
+const PLAIN = new Set(['state', 'pair', 'cancelSending', 'showInPrep', 'scanResume', 'scanPause', 'scanStop', 'scanCheck', 'clearHistory']);
 const HOWS = new Set(['page', 'selection', 'pick', 'files', 'images', 'screenshot']);
 
 /** A request that is whole, or null. */
@@ -69,7 +85,9 @@ export function readRequest(x: unknown): Request | null {
   if (type === 'check' && typeof m.start !== 'boolean') return null;
   if (type === 'collectTabs' && !isList(m.tabIds, 'number')) return null;
   if (type === 'collectPage' && !(HOWS.has(m.how as string) && Number.isInteger(m.tabId) && Number.isInteger(m.windowId))) return null;
-  const known = strings || ID_LISTS.has(type) || PLAIN.has(type) || ['check', 'collectTabs', 'collectPage'].includes(type);
+  if (type === 'scanPlan' && !Number.isInteger(m.tabId)) return null;
+  if (type === 'scanStart' && !(Number.isInteger(m.depth) && Number.isInteger(m.pages) && typeof m.wholeSite === 'boolean')) return null;
+  const known = strings || ID_LISTS.has(type) || PLAIN.has(type) || ['check', 'collectTabs', 'collectPage', 'scanPlan'].includes(type);
   return known ? (m as Request) : null;
 }
 

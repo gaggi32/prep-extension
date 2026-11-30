@@ -2,18 +2,27 @@
 // when the browser stops the service worker.
 
 import { placeOf, type Item } from '../core/items';
+import type { Scan } from '../core/scan';
 
 const NAME = 'prep';
-const VERSION = 1;
+const VERSION = 2;
 
 let opened: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   opened ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(NAME, VERSION);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('items', { keyPath: 'id' });
-      request.result.createObjectStore('blobs');
+    request.onupgradeneeded = (event) => {
+      const db = request.result;
+      if (event.oldVersion < 1) {
+        db.createObjectStore('items', { keyPath: 'id' });
+        db.createObjectStore('blobs');
+      }
+      if (event.oldVersion < 2) {
+        // The last scan, and what pages were like (by a hash of their address).
+        db.createObjectStore('scan');
+        db.createObjectStore('history');
+      }
     };
     request.onsuccess = () => {
       // Another version of the extension wants to change it.
@@ -92,4 +101,30 @@ export async function removeItems(ids: string[]): Promise<void> {
       blobs.delete(id);
     }
   });
+}
+
+// ---- the scan and its history -------------------------------------------------
+
+async function on<T>(store: 'scan' | 'history', mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const request = work(tx.objectStore(store));
+    tx.oncomplete = () => resolve(request.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export const getScan = () => on<Scan | undefined>('scan', 'readonly', (s) => s.get('last'));
+export const saveScan = async (scan: Scan) => void (await on('scan', 'readwrite', (s) => s.put(scan, 'last')));
+
+/** A hash of an address gives a hash of its content: no address, title or text. */
+export const getHistory = (key: string) => on<string | undefined>('history', 'readonly', (s) => s.get(key));
+export const saveHistory = async (key: string, hash: string) => void (await on('history', 'readwrite', (s) => s.put(hash, key)));
+export const countHistory = () => on<number>('history', 'readonly', (s) => s.count());
+
+export async function clearHistory() {
+  await on('history', 'readwrite', (s) => s.clear());
+  await on('scan', 'readwrite', (s) => s.clear());
 }

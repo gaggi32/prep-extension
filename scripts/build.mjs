@@ -29,7 +29,7 @@ const manifest = {
   action: { default_title: 'Collect for Prep', default_icon: { 32: 'icons/32.png' } },
   side_panel: { default_path: 'panel.html' },
   background: { service_worker: 'worker.js', type: 'module' },
-  permissions: ['activeTab', 'nativeMessaging', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage'],
+  permissions: ['activeTab', 'nativeMessaging', 'offscreen', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage'],
   optional_permissions: ['downloads', 'tabs', 'webRequest'],
   optional_host_permissions: ['http://*/*', 'https://*/*'],
   // Stricter than the default: nothing from elsewhere, not even pictures.
@@ -61,7 +61,7 @@ const shared = {
 };
 await build({
   ...shared,
-  entryPoints: { worker: join(root, 'src/worker/main.ts'), panel: join(root, 'src/panel/panel.ts') },
+  entryPoints: { worker: join(root, 'src/worker/main.ts'), panel: join(root, 'src/panel/panel.ts'), offscreen: join(root, 'src/offscreen/offscreen.ts') },
   format: 'esm',
   outdir: out,
 });

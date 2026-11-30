@@ -4,10 +4,10 @@
 import { duplicates, FETCH_MESSAGES, grouped, totals, type Filter, type Item } from '../core/items';
 import { isCode, MESSAGES } from '../core/protocol';
 import { cleanUrl, webUrl } from '../core/urls';
-import type { Answer, Preview, Request, State } from '../messages';
+import type { Answer, Plan, Preview, Request, State } from '../messages';
 import { el, fill, formatSize } from './dom';
 
-let state: State = { at: 0, items: [], prep: { state: 'unknown' }, sending: null };
+let state: State = { at: 0, items: [], prep: { state: 'unknown' }, sending: null, scan: null, history: 0 };
 const filter: Filter = { search: '', kind: 'all', status: 'all', sort: 'found' };
 /** A request that changes something is going on. */
 let busy = false;
@@ -292,7 +292,65 @@ function sendItems(items: Item[]) {
   return withSites(items, [], () => run({ type: 'send', ids: items.map((i) => i.id) }, 'Sending to Prep…'));
 }
 
+const REASONS = {
+  depth: 'links that are deeper than the chosen depth',
+  pages: 'pages after the page limit',
+  files: 'files after the first 2000',
+  links: 'links after the first 2000 of a page',
+};
+
+function drawScan() {
+  const { scan, history } = state;
+  byId('history').textContent = `${count(history, 'entry', 'entries')}. An entry only has hashes of an address and its content. The last scan is kept too, with its addresses, so that it can go on. All of it is only on this device.`;
+  byId('scan').hidden = !scan;
+  if (!scan) return;
+  const texts: Record<typeof scan.state, string> = {
+    running: scan.check ? 'Checking for changes…' : 'Scanning…',
+    paused: 'Paused',
+    interrupted: 'The browser stopped the scan. Click Resume to go on.',
+    sign_in: 'The site asks you to sign in. Sign in there in a tab, then click Resume.',
+    stopped: 'Stopped. The results are incomplete.',
+    done: scan.incomplete.length ? 'Done, but incomplete' : 'Done',
+  };
+  const status = byId('scan-status');
+  const why = scan.problem && scan.state === 'paused' ? `: ${problemText(scan.problem)}` : '';
+  const text = `${texts[scan.state]}${why}`;
+  // Only when it is another one, or a screen reader says it again at each step.
+  if (status.textContent !== text) status.textContent = text;
+  const { risky, outside, failed, needsBrowser } = scan.skipped;
+  const facts = [
+    `${count(scan.opened, 'page')} of at most ${scan.maxPages} opened, ${scan.waiting} waiting, ${count(scan.files, 'file')} found.`,
+    risky > 0 && `${count(risky, 'link')} skipped that might change something.`,
+    outside > 0 && `${count(outside, 'link')} skipped outside the scan.`,
+    failed > 0 && `${count(failed, 'page')} could not be opened.`,
+    needsBrowser > 0 &&
+      `${count(needsBrowser, 'page only shows its', 'pages only show their')} content in a tab. Open each one and choose “This page”.`,
+    scan.incomplete.length > 0 && `Left out: ${scan.incomplete.map((r) => REASONS[r]).join('; ')}.`,
+    scan.check &&
+      scan.state === 'done' &&
+      'New and changed items are in the list. A file that is only linked can’t be checked without downloading it, so a change in one isn’t noticed. Deleted pages aren’t either.',
+  ];
+  fill(byId('scan-facts'), ...facts.filter((t): t is string => Boolean(t)).map((t) => el('p', {}, t)));
+  const button = (text: string, request: Request) =>
+    el('button', {
+      type: 'button',
+      className: 'btn btn--small',
+      textContent: text,
+      onclick: () => void run(request),
+      data: { key: text },
+    });
+  const open = ['paused', 'interrupted', 'sign_in'].includes(scan.state);
+  fill(
+    byId('scan-buttons'),
+    scan.state === 'running' && button('Pause', { type: 'scanPause' }),
+    open && button('Resume', { type: 'scanResume' }),
+    (open || scan.state === 'running') && button('Stop', { type: 'scanStop' }),
+    (scan.state === 'done' || scan.state === 'stopped') && button('Check for changes', { type: 'scanCheck' }),
+  );
+}
+
 function draw() {
+  drawScan();
   drawPrep();
   drawList();
   drawFoot();
@@ -398,6 +456,109 @@ async function pickTabs() {
   dialog.showModal();
 }
 
+/** What a scan will cover, before it starts. */
+async function planScan() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) return say('There is no page to scan.', true);
+  const answer = await ask({ type: 'scanPlan', tabId: tab.id });
+  if (!answer.ok || !answer.plan) return say(answer.ok ? 'This page can’t be scanned.' : answer.text, true);
+  const plan: Plan = answer.plan;
+  const start = new URL(plan.start);
+  const agreedBefore = ((await chrome.storage.local.get('agreed')).agreed ?? []) as string[];
+  const isFirst = !agreedBefore.includes(start.origin);
+
+  const dialog = byId('dialog') as HTMLDialogElement;
+  dialog.onclose = null;
+  const number = (id: string, [normal, max]: [number, number], min: number) =>
+    el('input', { type: 'number', id, min: String(min), max: String(max), value: String(normal), required: true });
+  const path = el('input', { type: 'text', id: 'scan-path', value: plan.path, disabled: plan.adapter !== '' });
+  const whole = el('input', { type: 'checkbox', id: 'scan-whole' });
+  const section = el(
+    'select',
+    { id: 'scan-section' },
+    el('option', { value: '' }, 'All of it'),
+    ...plan.sections.map((s) => el('option', { value: s }, s)),
+  );
+  const exclude = el('textarea', { id: 'scan-exclude', rows: 2, placeholder: 'For example /archive/' });
+  const depth = number('scan-depth', plan.depth, 0);
+  const pages = number('scan-pages', plan.pages, 1);
+  const agree = el('input', { type: 'checkbox', id: 'scan-agree', required: true });
+  const field = (label: string, input: HTMLElement) => el('p', {}, el('label', { htmlFor: input.id }, label), input);
+
+  const begin = () => {
+    // Right in the click.
+    const allowed = allow(
+      { permissions: ['webRequest'], origins: [`${start.protocol}//${start.hostname}/*`] },
+      `The browser now asks for access to ${start.hostname}. With it, pages are opened with your sign-in there, and redirects are checked before they are followed. The extension can’t read your password or cookies.`,
+      'Not allowed, so nothing was scanned.',
+    );
+    dialog.close();
+    return allowed;
+  };
+  const go = async () => {
+    if (!(await begin())) return;
+    await chrome.storage.local.set({ agreed: [...new Set([...agreedBefore, start.origin])] });
+    await run({
+      type: 'scanStart',
+      start: plan.start,
+      path: path.value.trim() || '/',
+      depth: depth.valueAsNumber,
+      pages: pages.valueAsNumber,
+      exclude: exclude.value,
+      section: section.value,
+      wholeSite: whole.checked,
+    });
+  };
+  const form = el(
+    'form',
+    {
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        void go();
+      },
+    },
+    el('h2', {}, 'Scan a course'),
+    el('p', {}, `It starts at ${cleanUrl(plan.start)} and only opens pages on ${start.host}, one after another.`),
+    plan.adapter
+      ? el(
+          'p',
+          {},
+          'This looks like a Moodle course, so only its reading pages and files are included. This was only tested with invented pages, so check the results.',
+        )
+      : field('Only pages whose address starts with this path', path),
+    !plan.adapter &&
+      el('label', { className: 'tab' }, whole, el('span', {}, 'If the path is just “/”: yes, scan the whole site')),
+    plan.sections.length > 0 && field('Only links in this part of the page', section),
+    field('Leave out addresses with this text in them (one per line)', exclude),
+    field(`Depth: how many links away from the start (at most ${plan.depth[1]})`, depth),
+    field(`Pages to open (at most ${plan.pages[1]})`, pages),
+    el(
+      'p',
+      {},
+      'Links that look like signing out, changing, joining, handing in, tests, marks, messages or people are skipped. That can’t catch every one: on some sites, just opening a page changes something.',
+    ),
+    isFirst &&
+      el(
+        'label',
+        { className: 'tab' },
+        agree,
+        el(
+          'span',
+          {},
+          `I’m allowed to scan ${start.host}. I know that opening pages can mark them as viewed, and that the site can see it.`,
+        ),
+      ),
+    el(
+      'div',
+      { className: 'row' },
+      el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: () => dialog.close() }),
+      el('button', { type: 'submit', className: 'btn btn--main', textContent: 'Start scan' }),
+    ),
+  );
+  fill(dialog, form);
+  dialog.showModal();
+}
+
 // ---- start -------------------------------------------------------------------------
 
 type How = Extract<Request, { type: 'collectPage' }>['how'];
@@ -412,6 +573,8 @@ async function collect(how: How) {
 for (const button of byId('collect').querySelectorAll<HTMLButtonElement>('button[data-how]')) {
   button.onclick = () => void collect(button.dataset.how as How);
 }
+byId('scan-start').onclick = () => void planScan();
+byId('clear-history').onclick = () => void run({ type: 'clearHistory' });
 byId('tabs').onclick = () => void pickTabs();
 (byId('links-form') as HTMLFormElement).onsubmit = async (e) => {
   e.preventDefault();

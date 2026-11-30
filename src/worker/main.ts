@@ -16,18 +16,17 @@ import {
 import { combine } from '../core/markdown';
 import { MESSAGES, PrepError, sendFile } from '../core/protocol';
 import { cleanUrl, isRisky, pastedLinks, webUrl } from '../core/urls';
-import { isPanel, readRequest, type Answer, type Preview, type Request, type Sending, type State } from '../messages';
+import { isPanel, readRequest, type Answer, type Plan, type Preview, type Request, type Sending, type State } from '../messages';
+import { Told } from '../core/told';
 import * as db from './db';
 import { deps } from './net';
 import * as prep from './prep';
+import { Scans } from './scan';
 
 /** Until Prep has said what it takes. It is asked before anything is sent. */
 const TYPES_UNTIL_THEN = ['pdf', 'png', 'jpg', 'jpeg', 'txt', 'md', 'docx', 'pptx'];
 const types = () => prep.prepState().hello?.types ?? TYPES_UNTIL_THEN;
 const maxFile = () => prep.prepState().hello?.limits.file ?? 100 * 1024 * 1024;
-
-/** With a text of our own for the panel. */
-class Told extends Error {}
 
 type Job = Sending & { stop: AbortController };
 let sending: Job | null = null;
@@ -38,7 +37,7 @@ async function state(): Promise<State> {
   const at = performance.timeOrigin + performance.now();
   const items = await db.listItems();
   const now = sending && { now: sending.now, all: sending.all, done: sending.done };
-  return { at, items, prep: prep.prepState(), sending: now };
+  return { at, items, prep: prep.prepState(), sending: now, scan: await scans.state(), history: await db.countHistory() };
 }
 
 /** The panel reads the state again. No panel is no error. */
@@ -46,6 +45,8 @@ function changed() {
   chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {});
 }
 prep.onPrepChange(changed);
+
+const scans = new Scans({ types, maxFile, changed, fromLink });
 
 // ---- collecting ----------------------------------------------------------------
 
@@ -331,7 +332,7 @@ async function preview(id: string): Promise<Preview> {
 
 // ---- what the panel asks ---------------------------------------------------------------
 
-async function handle(request: Request): Promise<{ text?: string; preview?: Preview }> {
+async function handle(request: Request): Promise<{ text?: string; preview?: Preview; plan?: Plan }> {
   switch (request.type) {
     case 'state':
       return {};
@@ -370,6 +371,25 @@ async function handle(request: Request): Promise<{ text?: string; preview?: Prev
       return {};
     case 'save':
       return { text: await save(request.ids) };
+    case 'scanPlan': {
+      const { url, links } = await readTab(request.tabId, 'files');
+      return { plan: scans.plan(url, links ?? []) };
+    }
+    case 'scanStart':
+      return { text: await scans.start(request) };
+    case 'scanResume':
+      return { text: await scans.resume() };
+    case 'scanCheck':
+      return { text: await scans.check() };
+    case 'scanPause':
+      scans.halt('pause');
+      return {};
+    case 'scanStop':
+      await scans.stop();
+      return {};
+    case 'clearHistory':
+      await scans.clear();
+      return { text: 'The scan history was deleted.' };
     case 'showInPrep': {
       const { connection } = await prep.connectPaired();
       await connection.ask('show');
@@ -389,7 +409,7 @@ async function answer(request: Request): Promise<Answer> {
   }
 }
 
-const restored = prep.restore().catch(() => {});
+const restored = Promise.all([prep.restore(), scans.restore()]).catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!isPanel(sender, chrome.runtime.id, chrome.runtime.getURL('panel.html'))) return false;
