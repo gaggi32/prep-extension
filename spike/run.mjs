@@ -67,7 +67,14 @@ try {
   }
   // Update in place: same folder, new version, chrome.runtime.reload().
   await step('store', sw.evaluate(() => chrome.storage.local.set({ kept: 'yes' })));
-  fs.writeFileSync(path.join(ext, 'manifest.json'), manifest('0.0.2', ['http://localhost/*']));
+  if (process.argv[3] === 'swap') {
+    // As Prep's updater does: the whole folder is replaced while it is loaded.
+    fs.cpSync(ext, `${ext}.next`, { recursive: true });
+    fs.writeFileSync(path.join(`${ext}.next`, 'manifest.json'), manifest('0.0.2', ['http://localhost/*']));
+    fs.renameSync(ext, `${ext}.aside`);
+    fs.renameSync(`${ext}.next`, ext);
+    out.swapped = true;
+  } else fs.writeFileSync(path.join(ext, 'manifest.json'), manifest('0.0.2', ['http://localhost/*']));
   await step('reload', sw.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 50); }));
   await new Promise((f) => setTimeout(f, 2500));
   out.info.afterReload = await info();
