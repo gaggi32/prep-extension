@@ -19,7 +19,7 @@ describe('a page as Markdown', () => {
 
   it('keeps lists in lists', () => {
     expect(md('<ol start="3"><li>a<ul><li>b</li><li><p>c</p></li></ul></li><li>d</li></ol>')).toBe(
-      '3. a\n   - b\n   - c\n4. d'.replace('3. a\n   -', '3. a\n   -'),
+      '3. a\n   - b\n   - c\n4. d',
     );
   });
 
