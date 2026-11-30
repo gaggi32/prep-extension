@@ -1,0 +1,20 @@
+name: How it works with a platform
+description: Such as Moodle, ILIAS or SharePoint. Say which software it is, not whose.
+body:
+  - type: checkboxes
+    attributes:
+      label: Before you start
+      options:
+        - label: There is no school, address, course, person or real page in this report or its pictures.
+          required: true
+  - type: input
+    attributes:
+      label: Platform and version, if you know it
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What worked, and what didn't?
+      description: An invented page with the same structure helps most.
+    validations:
+      required: true

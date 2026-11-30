@@ -135,6 +135,19 @@ describe('the connection', () => {
     await expect(asked).rejects.toMatchObject({ code: 'disconnected' });
   });
 
+  it('is idle only when no answer is awaited', async () => {
+    vi.useFakeTimers();
+    const p = prep(() => null);
+    const asked = p.connection.ask('pair', {}, 130_000);
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(p.connection.idleMs).toBe(0);
+    p.say({ v: 1, id: p.asked[0]!.id, ok: true });
+    await asked;
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(p.connection.idleMs).toBe(70_000);
+    vi.useRealTimers();
+  });
+
   it('doesn’t wait for ever', async () => {
     vi.useFakeTimers();
     const asked = prep(() => null).connection.ask('show');

@@ -109,6 +109,7 @@ const ANSWER_MS = 30_000;
 export class Connection {
   #waiting = new Map<string, { done: (fields: Fields) => void; failed: (err: Error) => void }>();
   #ended: Code | null = null;
+  #used = Date.now();
 
   constructor(
     private readonly port: Port,
@@ -119,6 +120,11 @@ export class Connection {
       this.#end(disconnectCode(reason));
       onEnd();
     });
+  }
+
+  /** How long nothing was asked or answered; 0 while an answer is awaited. */
+  get idleMs(): number {
+    return this.#waiting.size > 0 ? 0 : Date.now() - this.#used;
   }
 
   get isOpen(): boolean {
@@ -133,6 +139,7 @@ export class Connection {
 
   #receive(message: unknown) {
     if (!isObject(message) || message.v !== 1 || typeof message.id !== 'string' || typeof message.ok !== 'boolean') return this.close();
+    this.#used = Date.now();
     const asked = this.#waiting.get(message.id);
     // Too late: it timed out.
     if (!asked) return;
@@ -144,6 +151,7 @@ export class Connection {
   ask(type: string, fields: Fields = {}, ms = ANSWER_MS): Promise<Fields> {
     if (this.#ended) return Promise.reject(new PrepError(this.#ended));
     const id = crypto.randomUUID();
+    this.#used = Date.now();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#waiting.delete(id);

@@ -5,7 +5,8 @@
 // test: as dev, but it may reach the local test site without asking, because a
 //   headless browser can't answer the browser's question. Never given to anyone.
 //
-// The targets for releases come once their ids are there.
+// direct, chrome, edge: for releases. Only scripts/package.mjs builds these: it
+//   gives the direct install its key and checks the result.
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,17 +14,19 @@ import { build } from 'esbuild';
 
 const root = join(import.meta.dirname, '..');
 const target = process.argv[2] ?? 'dev';
-if (!['dev', 'test'].includes(target)) throw new Error(`unknown target: ${target}`);
+if (!['dev', 'test', 'direct', 'chrome', 'edge'].includes(target)) throw new Error(`unknown target: ${target}`);
 const out = join(root, 'dist', target);
 const { version, description } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const { key } = JSON.parse(readFileSync(join(root, 'spike/dev-key.json'), 'utf8'));
+const isRelease = !['dev', 'test'].includes(target);
+const { key: devKey } = JSON.parse(readFileSync(join(root, 'spike/dev-key.json'), 'utf8'));
 
 const manifest = {
   manifest_version: 3,
-  name: target === 'test' ? 'Prep (test)' : 'Prep (development)',
+  name: { test: 'Prep (test)', dev: 'Prep (development)' }[target] ?? 'Collect for Prep',
   description,
   version,
-  key,
+  // A store has a key of its own.
+  ...(target === 'chrome' || target === 'edge' ? {} : { key: target === 'direct' ? process.env.PREP_EXTENSION_KEY : devKey }),
   minimum_chrome_version: '116',
   icons: { 32: 'icons/32.png', 128: 'icons/128.png' },
   action: { default_title: 'Collect for Prep', default_icon: { 32: 'icons/32.png' } },
@@ -39,6 +42,7 @@ const manifest = {
   },
   incognito: 'not_allowed',
 };
+if (target === 'direct' && !manifest.key) throw new Error('the direct install needs its key: use npm run package');
 if (target === 'test') {
   manifest.host_permissions = ['http://localhost/*'];
   manifest.permissions.push('webRequest', 'downloads', 'tabs');
@@ -57,7 +61,7 @@ const shared = {
   legalComments: 'none',
   charset: 'utf8',
   logLevel: 'warning',
-  define: { PREP_HOST: JSON.stringify(target === 'test' ? 'com.gaggi32.prep.test' : 'com.gaggi32.prep.dev') },
+  define: { PREP_HOST: JSON.stringify(isRelease ? 'com.gaggi32.prep' : target === 'test' ? 'com.gaggi32.prep.test' : 'com.gaggi32.prep.dev') },
 };
 await build({
   ...shared,

@@ -20,6 +20,8 @@
     "build": "node scripts/build.mjs",
     "test:browser": "node test/browser/panel.mjs",
     "test:prep": "node test/browser/prep.mjs",
-    "test:scan": "node test/browser/scan.mjs"
+    "test:scan": "node test/browser/scan.mjs",
+    "package": "node scripts/package.mjs",
+    "pictures": "node scripts/pictures.mjs"
   }
 }

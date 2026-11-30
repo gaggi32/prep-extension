@@ -14,6 +14,21 @@ let connecting: Promise<{ connection: Connection; hello: Hello }> | null = null;
 let state: PrepState = { state: 'unknown' };
 let changed: () => void = () => {};
 
+/** An open connection keeps the worker and the helper running, so it ends when it isn't used. */
+const IDLE_MS = 60_000;
+
+function closeWhenIdle(connection: Connection) {
+  const timer = setInterval(() => {
+    if (!connection.isOpen) return clearInterval(timer);
+    if (connection.idleMs < IDLE_MS) return;
+    clearInterval(timer);
+    if (current?.connection === connection) current = null;
+    connection.close();
+    // It is approved all the same, or still isn't.
+    if (state.state === 'connected') set({ state: 'unknown' });
+  }, 10_000);
+}
+
 export const prepState = () => state;
 export function onPrepChange(cb: () => void) {
   changed = cb;
@@ -52,6 +67,7 @@ async function open(start: boolean) {
     const secret = (await chrome.storage.local.get(SECRET))[SECRET] as string | undefined;
     const hello = await connection.hello(chrome.runtime.getManifest().version, secret, start);
     current = { connection, hello };
+    closeWhenIdle(connection);
     const { app, limits, types } = hello;
     await chrome.storage.local.set({ [LAST]: { app, limits, types } });
     const own = chrome.runtime.getManifest();
@@ -117,10 +133,4 @@ export async function test() {
 export function notPaired() {
   if (current) current.hello.paired = false;
   set({ state: 'not_paired' });
-}
-
-/** Nothing is being sent: let the helper end. */
-export function disconnect() {
-  current?.connection.close();
-  current = null;
 }

@@ -1,0 +1,137 @@
+name: Release
+
+# Push a tag vX.Y.Z that matches package.json and has its CHANGELOG.md section:
+# tests, packs, signs and publishes a release (docs/RELEASING.md).
+#
+# Hardening, as in Prep: actions are pinned to commits; jobs that run npm have
+# no write token, no secret and no cache; the signing key is only in a job that
+# runs no code of this project or of npm, in the protected "release"
+# environment, which only admits v* tags; publishing is a job of its own; no
+# event data is pasted into a script.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: The tag, the version and the changelog must agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          LOCK=$(node -p "require('./package-lock.json').version")
+          if [ "$TAG" != "v$VERSION" ] || [ "$LOCK" != "$VERSION" ]; then
+            echo "tag $TAG, package.json $VERSION and package-lock.json $LOCK must agree"; exit 1
+          fi
+          mkdir notes
+          python3 .github/changelog_notes.py "$VERSION" > notes/notes.md
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx puppeteer browsers install chrome --install-deps
+      - run: npm run test:browser
+      - run: npm run test:scan
+      - name: Build, check and pack
+        run: npm run package
+      - name: A second build must be the same
+        run: |
+          set -euo pipefail
+          cp release/SHA256SUMS first
+          npm run package
+          diff first release/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package
+          path: |
+            release/
+            notes/
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    # Runs nothing but Ubuntu's own minisign on what was built.
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+      - name: The packages are the ones release.json names
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check --strict SHA256SUMS
+          python3 - <<'EOF'
+          import hashlib, json
+          release = json.load(open("release.json", encoding="utf-8"))
+          data = open("prep-extension-%s.zip" % release["version"], "rb").read()
+          assert release["zip"] == "prep-extension-%s.zip" % release["version"]
+          assert release["size"] == len(data)
+          assert release["sha256"] == hashlib.sha256(data).hexdigest()
+          EOF
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends minisign
+      - name: Sign release.json
+        env:
+          KEY: ${{ secrets.EXTENSION_SIGNING_KEY }}
+          PASSWORD: ${{ secrets.EXTENSION_SIGNING_PASSWORD }}
+          PUBLIC_KEY: ${{ vars.EXTENSION_PUBLIC_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key"' EXIT
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$PASSWORD" | minisign -S -s "$RUNNER_TEMP/key" -m release/release.json -t "prep-extension $TAG"
+          # With the key Prep has built in.
+          minisign -V -P "$PUBLIC_KEY" -m release/release.json
+          cd release && sha256sum release.json.minisig >> SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed
+          path: |
+            release/
+            notes/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed
+      - name: Publish, with all files there from the start
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$REPO" --verify-tag --draft --title "Prep extension $TAG" --notes-file notes/notes.md
+          gh release upload "$TAG" release/* --repo "$REPO"
+          gh release edit "$TAG" --repo "$REPO" --draft=false

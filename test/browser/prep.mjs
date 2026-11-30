@@ -168,6 +168,14 @@ await runTest(async () => {
     await says('0 of 2 sent, 2 failed', 30_000);
     check('trying again adds nothing twice', (await prep.invoke('list_imports')).items.length === 2);
 
+    // Not used for a minute, the connection ends, and the helper with it.
+    const helpers = () =>
+      execFileSync('tasklist', ['/FI', 'IMAGENAME eq prep-bridge.exe', '/NH'], { encoding: 'utf8' }).includes('prep-bridge');
+    check('the helper runs while it is used', helpers());
+    await until('the helper has ended by itself', () => !helpers(), 90_000);
+    check('the panel says it connects again when needed', (await text('#prep-status')).includes('connects when you send'));
+    check('Prep itself stays', pids().length === 1);
+
     // Prep ends; the next file starts it again, still connected.
     prep.close();
     await stopApp();

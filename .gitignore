@@ -8,3 +8,4 @@ release/
 .env
 .env.*
 .DS_Store
+release-check/
