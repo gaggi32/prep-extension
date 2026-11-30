@@ -2,7 +2,8 @@
 
 The browser extension for [Prep](https://github.com/gaggi32/prep). Choose course materials
 on websites where you are signed in, look through them, and send them to Prep on your
-computer. It works in Google Chrome and Microsoft Edge on Windows and macOS.
+computer. It is made for Google Chrome and Microsoft Edge on Windows and macOS. Brave, Vivaldi,
+Opera and Chromium can be chosen too. Firefox and Safari don't work.
 
 > **Not released yet.** See [what hasn't been tested](#what-hasnt-been-tested).
 
@@ -25,7 +26,7 @@ computer. It works in Google Chrome and Microsoft Edge on Windows and macOS.
 
 ## Install
 
-You need Prep 0.4.0 or newer, and Chrome or Edge 116 or newer.
+You need Prep 0.4.0 or newer, and a browser with Chromium 116 or newer.
 
 1. In Prep, open **Settings → browser extension → set up extension**.
 2. Follow the steps there. Prep downloads the extension, checks its signature and shows its folder.
@@ -101,6 +102,8 @@ In Prep, **show diagnostics** gives you a text for a report. It has no names, ad
 So far, all tests used invented pages in Chrome for Testing (Windows) and Chromium (Linux). Not tested yet:
 
 - Google Chrome and Microsoft Edge themselves, and the oldest supported version (116)
+- Brave, Vivaldi, Opera and Chromium with Prep on Windows or macOS. Their way to find Prep is pieced
+  together from sources that differ. Where there is no side panel, a small window opens instead
 - macOS
 - **Any real school platform.** The Moodle part was only tested on invented pages. ILIAS,
   SharePoint and others have nothing of their own, only the general scanner.

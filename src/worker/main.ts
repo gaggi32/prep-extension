@@ -430,9 +430,27 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 // Not openPanelOnActionClick: its click gives no access to the page (docs).
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+
+/** For a browser without a side panel: one small window, which is told which tab was meant. */
+async function openWindow(tab: chrome.tabs.Tab) {
+  await chrome.storage.session.set({ meant: { tabId: tab.id, windowId: tab.windowId } });
+  const { panelWindow } = await chrome.storage.session.get('panelWindow');
+  try {
+    if (typeof panelWindow !== 'number') throw new Error();
+    await chrome.windows.update(panelWindow, { focused: true });
+  } catch {
+    const made = await chrome.windows.create({ url: 'panel.html?window', type: 'popup', width: 420, height: 800 });
+    await chrome.storage.session.set({ panelWindow: made?.id });
+  }
+}
+
 chrome.action.onClicked.addListener((tab) => {
-  chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  // Right in the click: the browser wants that.
+  const opened = chrome.sidePanel?.open
+    ? chrome.sidePanel.open({ windowId: tab.windowId })
+    : Promise.reject(new Error('no side panel'));
+  opened.catch(() => openWindow(tab)).catch(() => {});
   // A panel that is open already can now read this page.
   changed();
 });

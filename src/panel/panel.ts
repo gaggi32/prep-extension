@@ -426,7 +426,7 @@ async function pickTabs() {
     'Not allowed. You can still collect each page by itself: open it and click the Prep icon.',
   );
   if (!ok) return;
-  const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((t) => t.id !== undefined && webUrl(t.url ?? ''));
+  const tabs = (await chrome.tabs.query({ windowId: (await meantTab())?.windowId ?? chrome.windows.WINDOW_ID_CURRENT })).filter((t) => t.id !== undefined && webUrl(t.url ?? ''));
   const dialog = byId('dialog') as HTMLDialogElement;
   dialog.onclose = null;
   const boxes = tabs.map((tab) => ({ tab, box: el('input', { type: 'checkbox' }) }));
@@ -463,7 +463,7 @@ async function pickTabs() {
 
 /** What a scan will cover, before it starts. */
 async function planScan() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await meantTab();
   if (tab?.id === undefined) return say('There is no page to scan.', true);
   const answer = await ask({ type: 'scanPlan', tabId: tab.id });
   if (!answer.ok || !answer.plan) return say(answer.ok ? 'This page can’t be scanned.' : answer.text, true);
@@ -568,8 +568,15 @@ async function planScan() {
 
 type How = Extract<Request, { type: 'collectPage' }>['how'];
 
+/** The tab the user means. In a window of its own, this page would be the active one. */
+async function meantTab(): Promise<chrome.tabs.Tab | undefined> {
+  if (!location.search.includes('window')) return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+  const { meant } = (await chrome.storage.session.get('meant')) as { meant?: { tabId?: number } };
+  return meant?.tabId === undefined ? undefined : chrome.tabs.get(meant.tabId).catch(() => undefined);
+}
+
 async function collect(how: How) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await meantTab();
   if (tab?.id === undefined) return say('There is no page to read.', true);
   const before = how === 'pick' ? 'Click the part you want on the page. Esc stops.' : 'Reading the page…';
   await run({ type: 'collectPage', how, tabId: tab.id, windowId: tab.windowId }, before);
