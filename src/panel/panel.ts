@@ -1,16 +1,18 @@
 // The side panel: connect, collect, choose, send. It asks the worker for
 // everything, except permissions, which only a click here may ask for.
 
-import { duplicates, FETCH_MESSAGES, grouped, totals, type Filter, type Item } from '../core/items';
+import { duplicates, FETCH_MESSAGES, grouped, isMatch, totals, type Filter, type Item } from '../core/items';
 import { isCode, MESSAGES } from '../core/protocol';
 import { cleanUrl, webUrl } from '../core/urls';
-import type { Answer, Plan, Preview, Request, State } from '../messages';
+import { MAX_STARTS, type Answer, type Plan, type Preview, type Request, type State } from '../messages';
 import { el, fill, formatSize } from './dom';
 
 let state: State = { at: 0, items: [], prep: { state: 'unknown' }, sending: null, scan: null, history: 0 };
 const filter: Filter = { search: '', kind: 'all', status: 'all', sort: 'found' };
 /** A request that changes something is going on. */
 let busy = false;
+/** The user is picking a part of the page. */
+let picking = false;
 
 const byId = (id: string) => document.getElementById(id)!;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -198,6 +200,7 @@ function row(item: Item, isDuplicate: boolean): HTMLElement {
         'span',
         { className: 'item__facts' },
         el('span', { className: 'status', data: { status: item.status } }, STATUS[item.status]),
+        isMatch(item) && el('span', { className: 'status', data: { status: 'match' } }, 'fits'),
         isDuplicate && el('span', { className: 'status', data: { status: 'duplicate' } }, 'duplicate'),
         sent !== undefined && ` sending… ${item.size ? `${Math.floor((sent / item.size) * 100)}%` : ''}`,
       ),
@@ -232,16 +235,24 @@ function groupOf([name, items]: [string, Item[]], double: Set<string>): HTMLElem
   );
 }
 
+/** "Only what fits" waits for a new scan's first result. */
+const shownBy = (): Filter => ({ ...filter, matches: filter.matches === true && state.items.some((i) => i.score !== undefined) });
+
 function drawList() {
-  const groups = grouped(state.items, filter);
+  const groups = grouped(state.items, shownBy());
   const double = duplicates(state.items);
   byId('tools').hidden = state.items.length === 0;
+  const matching = state.items.filter(isMatch).length;
+  const looked = state.items.some((i) => i.score !== undefined);
+  byId('matches-row').hidden = !looked;
+  (byId('matches') as HTMLInputElement).checked = filter.matches === true;
+  byId('matches-text').textContent = `Only what fits what you looked for (${matching} of ${state.items.length})`;
   fill(
     byId('list'),
     ...(state.items.length === 0
       ? [el('p', { className: 'empty' }, 'Nothing collected yet. Open a page and choose something above.')]
       : groups.length === 0
-        ? [el('p', { className: 'empty' }, 'Nothing fits this search.')]
+        ? [el('p', { className: 'empty' }, filter.matches ? 'Nothing here fits. Untick the box above to see everything that was found.' : 'Nothing fits this search.')]
         : groups.map((g) => groupOf(g, double))),
   );
 }
@@ -252,7 +263,7 @@ const chosen = () => state.items.filter((i) => i.selected && canChoose(i));
 function drawFoot() {
   const items = chosen();
   const { count: n, size, unknown } = totals(items);
-  const hidden = n - grouped(items, filter).reduce((sum, [, list]) => sum + list.length, 0);
+  const hidden = n - grouped(items, shownBy()).reduce((sum, [, list]) => sum + list.length, 0);
   const limits = state.prep.hello?.limits;
   const tooLarge = limits ? items.filter((i) => (i.size ?? 0) > limits.file).length : 0;
   const notes = [
@@ -310,7 +321,7 @@ function drawScan() {
   byId('scan').hidden = !scan;
   if (!scan) return;
   const texts: Record<typeof scan.state, string> = {
-    running: scan.check ? 'Checking for changes…' : 'Scanning…',
+    running: `${scan.check ? 'Checking for changes…' : 'Scanning…'}${scan.next ? ` (${scan.next} more to come)` : ''}`,
     paused: 'Paused',
     interrupted: 'The browser stopped the scan. Click Resume to go on.',
     sign_in: 'The site asks you to sign in. Sign in there in a tab, then click Resume.',
@@ -324,6 +335,7 @@ function drawScan() {
   if (status.textContent !== text) status.textContent = text;
   const { risky, outside, failed, needsBrowser } = scan.skipped;
   const facts = [
+    `${scan.scope.wholeSite ? 'The whole website' : 'A part of the website'}: ${new URL(scan.start).host}.${scan.find ? ` Looking for: ${scan.find}` : ''}`,
     `${count(scan.opened, 'page')} of at most ${scan.maxPages} opened, ${scan.waiting} waiting, ${count(scan.files, 'file')} found.`,
     risky > 0 && `${count(risky, 'link')} skipped that might change something.`,
     outside > 0 && `${count(outside, 'link')} skipped outside the scan.`,
@@ -344,13 +356,14 @@ function drawScan() {
       onclick: () => void run(request),
       data: { key: text },
     });
-  const open = ['paused', 'interrupted', 'sign_in'].includes(scan.state);
+  // Also when the browser stopped it between two scans.
+  const open = ['paused', 'interrupted', 'sign_in'].includes(scan.state) || (scan.state === 'done' && scan.next > 0 && !scan.live);
   fill(
     byId('scan-buttons'),
     scan.state === 'running' && button('Pause', { type: 'scanPause' }),
     open && button('Resume', { type: 'scanResume' }),
     (open || scan.state === 'running') && button('Stop', { type: 'scanStop' }),
-    (scan.state === 'done' || scan.state === 'stopped') && button('Check for changes', { type: 'scanCheck' }),
+    !open && (scan.state === 'done' || scan.state === 'stopped') && button('Check for changes', { type: 'scanCheck' }),
   );
 }
 
@@ -359,7 +372,8 @@ function draw() {
   drawPrep();
   drawList();
   drawFoot();
-  for (const button of byId('collect').querySelectorAll('button')) button.disabled = busy;
+  for (const button of byId('collect').querySelectorAll('button')) button.disabled = busy && button.id !== 'stop-pick';
+  byId('stop-pick').hidden = !picking;
 }
 
 // ---- dialogs -----------------------------------------------------------------------
@@ -426,13 +440,37 @@ async function pickTabs() {
     'Not allowed. You can still collect each page by itself: open it and click the Prep icon.',
   );
   if (!ok) return;
-  const tabs = (await chrome.tabs.query({ windowId: (await meantTab())?.windowId ?? chrome.windows.WINDOW_ID_CURRENT })).filter((t) => t.id !== undefined && webUrl(t.url ?? ''));
+  // Of all windows.
+  const tabs = (await chrome.tabs.query({})).filter((t) => t.id !== undefined && webUrl(t.url ?? ''));
   const dialog = byId('dialog') as HTMLDialogElement;
   dialog.onclose = null;
   const boxes = tabs.map((tab) => ({ tab, box: el('input', { type: 'checkbox' }) }));
+  const all = el('input', {
+    type: 'checkbox',
+    onchange: () => {
+      for (const { box } of boxes) box.checked = all.checked;
+    },
+  });
+  const choice = (value: string, text: string, checked = false) => {
+    const box = el('input', { type: 'radio', name: 'tabs-how', value, checked });
+    return { box, row: el('label', { className: 'tab' }, box, el('span', {}, text)) };
+  };
+  const hows = [
+    choice('page', 'Only the page shown in each tab', true),
+    choice('files', 'The page, and the files it links to'),
+    choice('scan', 'Scan from each tab: find more pages, files and pictures on its website…'),
+  ];
+  const problem = el('p', { aria: { role: 'alert' } });
   const add = async () => {
     const picked = boxes.filter(({ box }) => box.checked).map(({ tab }) => tab);
-    if (picked.length === 0) return;
+    const how = hows.find(({ box }) => box.checked)?.box.value;
+    if (picked.length === 0) return void (problem.textContent = 'Choose at least one tab.');
+    if (how === 'scan' && picked.length > MAX_STARTS) return void (problem.textContent = `Choose at most ${MAX_STARTS} tabs for a scan.`);
+    if (how === 'scan') {
+      // It asks for access itself, after it has shown what it will do.
+      dialog.close();
+      return showScan(picked.map((t) => new URL(t.url!)), null);
+    }
     const origins = [...new Set(picked.map((t) => new URL(t.url!)).map((u) => `${u.protocol}//${u.hostname}/*`))];
     const allowed = allow(
       { origins },
@@ -440,80 +478,132 @@ async function pickTabs() {
       'Not allowed, so these tabs weren’t read.',
     );
     dialog.close();
-    if (await allowed) await run({ type: 'collectTabs', tabIds: picked.map((t) => t.id!) }, 'Reading the tabs…');
+    if (await allowed) await run({ type: 'collectTabs', tabIds: picked.map((t) => t.id!), files: how === 'files' }, 'Reading the tabs…');
   };
   fill(
     dialog,
     el('h2', {}, 'Open tabs'),
+    tabs.length > 0 && el('label', { className: 'tab' }, all, el('strong', {}, `All ${tabs.length} tabs`)),
     el(
       'ul',
       { className: 'items tabs' },
-      ...boxes.map(({ tab, box }) => el('li', {}, el('label', { className: 'tab' }, box, el('span', {}, tab.title || new URL(tab.url!).host)))),
+      ...boxes.map(({ tab, box }) =>
+        el(
+          'li',
+          {},
+          el(
+            'label',
+            { className: 'tab' },
+            box,
+            el('span', {}, tab.title || new URL(tab.url!).host, ' ', el('span', { className: 'item__facts' }, new URL(tab.url!).host)),
+          ),
+        ),
+      ),
     ),
-    tabs.length === 0 && el('p', {}, 'No tab in this window has a web page.'),
+    tabs.length === 0 && el('p', {}, 'No tab has a web page.'),
+    el('div', { aria: { role: 'radiogroup', label: 'What to collect' } }, el('h3', {}, 'What to collect'), ...hows.map((h) => h.row)),
+    problem,
     el(
       'div',
       { className: 'row' },
       el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: () => dialog.close() }),
-      el('button', { type: 'button', className: 'btn btn--main', textContent: 'Add these tabs', disabled: tabs.length === 0, onclick: () => void add() }),
+      el('button', { type: 'button', className: 'btn btn--main', textContent: 'Continue', disabled: tabs.length === 0, onclick: () => void add() }),
     ),
   );
   dialog.showModal();
 }
 
-/** What a scan will cover, before it starts. */
+/** A scan from the page in the tab. */
 async function planScan() {
   const tab = await meantTab();
   if (tab?.id === undefined) return say('There is no page to scan.', true);
   const answer = await ask({ type: 'scanPlan', tabId: tab.id });
   if (!answer.ok || !answer.plan) return say(answer.ok ? 'This page can’t be scanned.' : answer.text, true);
-  const plan: Plan = answer.plan;
-  const start = new URL(plan.start);
+  await showScan([new URL(answer.plan.start)], answer.plan);
+}
+
+/** What a scan will cover, before it starts. `plan` is there for a single start. */
+async function showScan(starts: URL[], plan: Plan | null) {
   const agreedBefore = ((await chrome.storage.local.get('agreed')).agreed ?? []) as string[];
-  const isFirst = !agreedBefore.includes(start.origin);
+  const origins = [...new Set(starts.map((s) => s.origin))];
+  const hosts = [...new Set(starts.map((s) => s.host))].join(', ');
+  const isFirst = origins.some((o) => !agreedBefore.includes(o));
+  const isMoodle = plan?.adapter === 'moodle';
+  const [normalDepth, maxDepth] = plan?.depth ?? [2, 5];
+  const [normalPages, maxPages] = plan?.pages ?? [100, 500];
 
   const dialog = byId('dialog') as HTMLDialogElement;
   dialog.onclose = null;
-  const number = (id: string, [normal, max]: [number, number], min: number) =>
-    el('input', { type: 'number', id, min: String(min), max: String(max), value: String(normal), required: true });
-  const path = el('input', { type: 'text', id: 'scan-path', value: plan.path, disabled: plan.adapter !== '' });
-  const whole = el('input', { type: 'checkbox', id: 'scan-whole' });
+  const number = (id: string, value: number, min: number, max: number) =>
+    el('input', { type: 'number', id, min: String(min), max: String(max), value: String(value), required: true });
+  const depth = number('scan-depth', normalDepth, 0, maxDepth);
+  const pages = number('scan-pages', normalPages, 1, maxPages);
+  const find = el('input', { type: 'text', id: 'scan-find', maxLength: 500, placeholder: 'For example: learning objectives week 3 PDF' });
+  const path = el('input', { type: 'text', id: 'scan-path', value: plan?.path ?? '' });
   const section = el(
     'select',
     { id: 'scan-section' },
     el('option', { value: '' }, 'All of it'),
-    ...plan.sections.map((s) => el('option', { value: s }, s)),
+    ...(plan?.sections ?? []).map((s) => el('option', { value: s }, s)),
   );
+  const media = el('input', { type: 'checkbox', id: 'scan-media', checked: true });
   const exclude = el('textarea', { id: 'scan-exclude', rows: 2, placeholder: 'For example /archive/' });
-  const depth = number('scan-depth', plan.depth, 0);
-  const pages = number('scan-pages', plan.pages, 1);
   const agree = el('input', { type: 'checkbox', id: 'scan-agree', required: true });
   const field = (label: string, input: HTMLElement) => el('p', {}, el('label', { htmlFor: input.id }, label), input);
 
-  const begin = () => {
+  // At the top of a site, its folder would be all of it.
+  const atTop = plan !== null && !isMoodle && plan.path === '/';
+  const only = el(
+    'div',
+    { hidden: atTop },
+    plan && !isMoodle && field('Only pages whose address starts with this path', path),
+    plan && plan.sections.length > 0 && field('Only links in this part of the page', section),
+  );
+  const part = el('input', { type: 'radio', name: 'scan-what', id: 'scan-part', checked: !atTop, disabled: atTop });
+  const whole = el('input', { type: 'radio', name: 'scan-what', id: 'scan-whole', checked: atTop });
+  // The defaults are for a course. What the user typed stays.
+  let typed = false;
+  for (const input of [depth, pages]) input.oninput = () => void (typed = true);
+  const choose = () => {
+    only.hidden = whole.checked;
+    if (typed) return;
+    depth.value = String(whole.checked ? maxDepth : normalDepth);
+    pages.value = String(whole.checked ? Math.min(300, maxPages) : normalPages);
+  };
+  part.onchange = choose;
+  whole.onchange = choose;
+  choose();
+
+  const go = async () => {
     // Right in the click.
     const allowed = allow(
-      { permissions: ['webRequest'], origins: [`${start.protocol}//${start.hostname}/*`] },
-      `The browser now asks for access to ${start.hostname}. With it, pages are opened with your sign-in there, and redirects are checked before they are followed. The extension can’t read your password or cookies.`,
+      { permissions: ['webRequest'], origins: [...new Set(starts.map((s) => `${s.protocol}//${s.hostname}/*`))] },
+      `The browser now asks for access to ${hosts}. With it, pages are opened with your sign-in there, and redirects are checked before they are followed. The extension can’t read your password or cookies.`,
       'Not allowed, so nothing was scanned.',
     );
     dialog.close();
-    return allowed;
-  };
-  const go = async () => {
-    if (!(await begin())) return;
-    await chrome.storage.local.set({ agreed: [...new Set([...agreedBefore, start.origin])] });
+    if (!(await allowed)) return;
+    await chrome.storage.local.set({ agreed: [...new Set([...agreedBefore, ...origins])] });
+    filter.matches = find.value.trim() !== '';
     await run({
       type: 'scanStart',
-      start: plan.start,
-      path: path.value.trim() || '/',
+      starts: starts.map((s) => s.href),
+      path: plan && !isMoodle ? path.value.trim() || '/' : '',
       depth: depth.valueAsNumber,
       pages: pages.valueAsNumber,
       exclude: exclude.value,
       section: section.value,
+      find: find.value.trim(),
       wholeSite: whole.checked,
+      media: media.checked,
     });
   };
+  const partText =
+    starts.length > 1
+      ? 'Only the part of the website each tab is in'
+      : isMoodle
+        ? 'Only this Moodle course'
+        : 'Only this part of the website';
   const form = el(
     'form',
     {
@@ -522,21 +612,42 @@ async function planScan() {
         void go();
       },
     },
-    el('h2', {}, 'Scan a course'),
-    el('p', {}, `It starts at ${cleanUrl(plan.start)} and only opens pages on ${start.host}, one after another.`),
-    plan.adapter
-      ? el(
-          'p',
-          {},
-          'This looks like a Moodle course, so only its reading pages and files are included. This was only tested with invented pages, so check the results.',
-        )
-      : field('Only pages whose address starts with this path', path),
-    !plan.adapter &&
-      el('label', { className: 'tab' }, whole, el('span', {}, 'If the path is just “/”: yes, scan the whole site')),
-    plan.sections.length > 0 && field('Only links in this part of the page', section),
-    field('Leave out addresses with this text in them (one per line)', exclude),
-    field(`Depth: how many links away from the start (at most ${plan.depth[1]})`, depth),
-    field(`Pages to open (at most ${plan.pages[1]})`, pages),
+    el('h2', {}, 'Scan website'),
+    el(
+      'p',
+      {},
+      starts.length === 1
+        ? `It starts at ${cleanUrl(starts[0]!.href)} and only opens pages on ${hosts}, one after another.`
+        : `It starts at ${starts.length} tabs and only opens pages on ${hosts}. One scan runs after another. Tabs in the same part are scanned once.`,
+    ),
+    field('What are you looking for? (optional)', find),
+    el(
+      'p',
+      { className: 'item__facts' },
+      'Pages whose links fit your words are opened first, and what fits is shown first. Only words are compared, without AI. The content of files isn’t searched. Use words as they appear on the website.',
+    ),
+    el(
+      'div',
+      { aria: { role: 'radiogroup', label: 'What to scan' } },
+      el('label', { className: 'tab' }, part, el('span', {}, atTop ? `${partText} (not possible: this page is at the top of it)` : partText)),
+      el('label', { className: 'tab' }, whole, el('span', {}, 'The whole website, with its menus (up to the limits below)')),
+    ),
+    only,
+    isMoodle &&
+      el(
+        'p',
+        {},
+        'This looks like Moodle, so only reading pages and files are included. This was only tested with invented pages, so check the results.',
+      ),
+    el('label', { className: 'tab' }, media, el('span', {}, 'Also find pictures and other media. Prep can’t use video or audio, but they are listed.')),
+    el(
+      'details',
+      {},
+      el('summary', {}, 'Limits'),
+      field('Leave out addresses with this text in them (one per line)', exclude),
+      field(`Depth: how many links away from the start (at most ${maxDepth})`, depth),
+      field(`Pages to open${starts.length > 1 ? ' for each scan' : ''} (at most ${maxPages}, about one a second)`, pages),
+    ),
     el(
       'p',
       {},
@@ -547,11 +658,7 @@ async function planScan() {
         'label',
         { className: 'tab' },
         agree,
-        el(
-          'span',
-          {},
-          `I’m allowed to scan ${start.host}. I know that opening pages can mark them as viewed, and that the site can see it.`,
-        ),
+        el('span', {}, `I’m allowed to scan ${hosts}. I know that opening pages can mark them as viewed, and that the site can see it.`),
       ),
     el(
       'div',
@@ -579,12 +686,28 @@ async function collect(how: How) {
   const tab = await meantTab();
   if (tab?.id === undefined) return say('There is no page to read.', true);
   const before = how === 'pick' ? 'Click the part you want on the page. Esc stops.' : 'Reading the page…';
+  picking = how === 'pick';
   await run({ type: 'collectPage', how, tabId: tab.id, windowId: tab.windowId }, before);
+  picking = false;
+  draw();
 }
 
 for (const button of byId('collect').querySelectorAll<HTMLButtonElement>('button[data-how]')) {
   button.onclick = () => void collect(button.dataset.how as How);
 }
+/** The keys are here after the click on "Pick a part", not in the page. */
+const stopPick = () => void ask({ type: 'stopPick' });
+byId('stop-pick').onclick = stopPick;
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !picking) return;
+  e.preventDefault();
+  stopPick();
+});
+(byId('matches') as HTMLInputElement).onchange = (e) => {
+  filter.matches = (e.target as HTMLInputElement).checked;
+  drawList();
+  drawFoot();
+};
 byId('scan-start').onclick = () => void planScan();
 byId('clear-history').onclick = () => void run({ type: 'clearHistory' });
 byId('tabs').onclick = () => void pickTabs();

@@ -22,7 +22,7 @@ Opera and Chromium can be chosen too. Firefox and Safari don't work.
 - **Sends** straight to Prep, which starts if it is closed. Files wait there in **Web
   imports** until you add them to a pack. Without Prep, save them to Downloads.
 
-![The choices before a course scan](docs/images/scan.png)
+![The choices before a website scan](docs/images/scan.png)
 
 ## Install
 
@@ -75,7 +75,7 @@ If two versions don't fit, the extension says which one to update.
 | `nativeMessaging` | Talk to Prep on this computer |
 | `storage`, `unlimitedStorage` | Keep what you collected until you send or remove it |
 | `offscreen` | Read downloaded pages without running them |
-| A site (asked for when needed) | Download the files you chose there, scan a course, or read tabs you picked |
+| A site (asked for when needed) | Download the files you chose there, scan a website, or read tabs you picked |
 | `webRequest` (asked for when needed) | See where a site redirects the extension's own requests, before following |
 | `tabs` (asked for when needed) | Show your open tabs, so you can choose some |
 | `downloads` (asked for when needed) | Save to Downloads |

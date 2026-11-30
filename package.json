@@ -16,7 +16,7 @@
   "scripts": {
     "test:native": "node test/native/run.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src",
+    "test": "vitest run --dir src",
     "build": "node scripts/build.mjs",
     "test:browser": "node test/browser/panel.mjs",
     "test:prep": "node test/browser/prep.mjs",

@@ -142,6 +142,19 @@ try {
   check('Esc leaves nothing on the page', await page.evaluate(() => document.documentElement.lastElementChild.localName === 'body'));
   await panel.bringToFront();
 
+  // After the click, the keys are in the panel and not in the page.
+  const framed = () => page.evaluate(() => document.documentElement.lastElementChild.localName === 'div');
+  await press('Pick a part…');
+  await until('the frame a third time', framed);
+  await panel.keyboard.press('Escape');
+  await until('Esc in the panel stops it', async () => !(await framed()));
+  await press('Pick a part…');
+  await until('the frame a fourth time', framed);
+  await press('Stop picking (Esc)');
+  await until('its button stops it too', async () => !(await framed()));
+  await until('the button is gone', () => panel.$eval('#stop-pick', (el) => el.hidden));
+  check('stopping adds nothing', (await items()).length === 3);
+
   site.log.length = 0;
   await press('Linked files');
   await says('6 items added');

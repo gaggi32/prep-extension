@@ -73,6 +73,13 @@ describe('the list', () => {
     expect(items[0]!.name).toBe('b10.pdf');
   });
 
+  it('can show only what fits, best first', () => {
+    const some = [item('a.pdf', { score: 0.6 }), item('b.pdf', { score: 1 }), item('c.pdf', { score: 0.2 }), item('d.pdf')];
+    const shown = (matches: boolean) => grouped(some, { ...all, matches })[0]![1].map((i) => i.name);
+    expect(shown(true)).toEqual(['b.pdf', 'a.pdf']);
+    expect(shown(false)).toEqual(['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf']);
+  });
+
   it('keeps the order things were found in', () => {
     const now = Date.UTC(2100, 0, 1);
     const places = Array.from({ length: 1000 }, (_, i) => placeOf(now, i));

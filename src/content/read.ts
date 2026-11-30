@@ -83,7 +83,7 @@ function pick(): Promise<Element | null> {
       'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:3px solid #6b4a7a;outline:1px solid #fff;background:rgba(107,74,122,.14)';
     help.style.cssText =
       'position:fixed;z-index:2147483647;pointer-events:none;top:12px;left:50%;transform:translateX(-50%);max-width:90vw;padding:8px 14px;border-radius:10px;background:#1c1a17;color:#fffefb;font:14px/1.4 system-ui,sans-serif';
-    help.textContent = 'Click a part, or use the arrow keys and Enter. Esc stops.';
+    help.textContent = 'Click the part you want. Esc or “Stop picking” in the panel stops.';
     help.setAttribute('role', 'status');
     root.append(frame, help);
     document.documentElement.append(host);
@@ -100,6 +100,7 @@ function pick(): Promise<Element | null> {
       e.stopImmediatePropagation();
     };
     const end = (picked: Element | null) => {
+      delete (globalThis as { prepStopPick?: () => void }).prepStopPick;
       for (const type of BLOCKED) window.removeEventListener(type, onMouse, true);
       window.removeEventListener('mousemove', onMove, true);
       window.removeEventListener('keydown', onKey, true);
@@ -141,6 +142,8 @@ function pick(): Promise<Element | null> {
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('pagehide', onHide);
+    // The keys stay with the side panel, which passes Esc on (stopPick).
+    (globalThis as { prepStopPick?: () => void }).prepStopPick = () => end(null);
     window.focus();
     show(at);
   });

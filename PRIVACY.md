@@ -6,7 +6,8 @@ server, no account, no analytics and no advertising. Its developer receives noth
 ## What it reads, and when
 
 - **The page you are on**, when you click one of the buttons under "Collect" or plan a scan.
-- **Open tabs you pick**, after you allow access to their sites.
+- **Open tabs you pick**, after you allow access to their sites. If you choose it, also the links to files on them, or a scan that starts there.
+- **What you look for in a scan**: your words stay on this device with the scan, and are never sent to a website or to Prep. Clear history removes them.
 - **Pages and files on a site you allowed**, when you send or save files from there, start
   or resume a scan, or check for changes. The browser uses your sign-in for these requests,
   as when you open the page yourself. The site can see them.

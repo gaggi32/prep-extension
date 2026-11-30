@@ -1,5 +1,6 @@
 // What was collected and waits to be chosen and sent.
 
+import { MATCH } from './find';
 import type { Code } from './protocol';
 import { pageKey, webUrl } from './urls';
 
@@ -46,6 +47,8 @@ export type Item = {
   problem?: Problem;
   /** Its content is here already. Otherwise it is fetched when it is sent. */
   stored: boolean;
+  /** How well it fits what the last scan looked for, from 0 to 1. */
+  score?: number;
   /** Of its transfer to Prep: the same after a break. */
   transfer: string;
   /** Its place in the list: see `placeOf`. */
@@ -162,13 +165,17 @@ export function duplicates(items: Item[]): Set<string> {
   return found;
 }
 
-export type Filter = { search: string; kind: ItemKind | 'all'; status: Status | 'all'; sort: 'found' | 'name' | 'type' | 'size' };
+export const isMatch = (item: Item) => (item.score ?? 0) >= MATCH;
+
+/** `matches`: only what fits what was looked for, best first. */
+export type Filter = { matches?: boolean; search: string; kind: ItemKind | 'all'; status: Status | 'all'; sort: 'found' | 'name' | 'type' | 'size' };
 
 /** The items to show, in groups in the order they were found. */
 export function grouped(items: Item[], filter: Filter): [group: string, items: Item[]][] {
   const search = filter.search.trim().toLowerCase();
   const shown = items.filter(
     (i) =>
+      (!filter.matches || isMatch(i)) &&
       (filter.kind === 'all' || i.kind === filter.kind) &&
       (filter.status === 'all' || i.status === filter.status) &&
       (!search || [i.name, i.title, i.group].some((text) => text.toLowerCase().includes(search))),
@@ -176,7 +183,7 @@ export function grouped(items: Item[], filter: Filter): [group: string, items: I
   const groups = new Map<string, Item[]>();
   for (const item of shown) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
   const order: Record<Filter['sort'], (a: Item, b: Item) => number> = {
-    found: () => 0,
+    found: (a, b) => (filter.matches ? (b.score ?? 0) - (a.score ?? 0) : 0),
     name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
     type: (a, b) => a.type.localeCompare(b.type),
     // Unknown sizes last.

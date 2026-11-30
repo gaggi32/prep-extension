@@ -35,8 +35,9 @@
           <button type="button" class="btn" data-how="images">Pictures</button>
           <button type="button" class="btn" data-how="screenshot">Screenshot</button>
           <button type="button" class="btn" id="tabs">Open tabs…</button>
-          <button type="button" class="btn" id="scan-start">Scan a course…</button>
+          <button type="button" class="btn" id="scan-start">Scan website…</button>
         </div>
+        <button type="button" class="btn btn--main" id="stop-pick" hidden>Stop picking (Esc)</button>
         <details>
           <summary>Paste links</summary>
           <form id="links-form">
@@ -48,7 +49,7 @@
       </section>
 
       <section id="scan" class="card" aria-labelledby="scan-title" hidden>
-        <h2 id="scan-title">Course scan</h2>
+        <h2 id="scan-title">Scan</h2>
         <p id="scan-status" role="status"></p>
         <div id="scan-facts"></div>
         <div id="scan-buttons" class="row"></div>
@@ -80,6 +81,7 @@
             <option value="size">By size</option>
           </select>
         </div>
+        <label id="matches-row" class="tab" hidden><input id="matches" type="checkbox" /><span id="matches-text"></span></label>
         <div id="list"></div>
       </section>
 

@@ -176,6 +176,7 @@ summary {
   outline-offset: 2px;
 }
 
+input[type='radio'],
 input[type='checkbox'] {
   flex: none;
   width: 18px;
@@ -266,6 +267,9 @@ textarea {
   border-radius: 6px;
   font-size: 12px;
 }
+.status[data-status='match'] {
+  color: var(--accent);
+}
 .status[data-status='sent'] {
   color: var(--teal);
 }
@@ -345,4 +349,13 @@ pre.preview {
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.tabs {
+  overflow: auto;
+  max-height: 40vh;
+}
+#stop-pick {
+  width: 100%;
+  margin-top: 8px;
 }

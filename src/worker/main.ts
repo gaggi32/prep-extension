@@ -40,6 +40,9 @@ async function state(): Promise<State> {
   return { at, items, prep: prep.prepState(), sending: now, scan: await scans.state(), history: await db.countHistory() };
 }
 
+/** The tab a part is being picked in. */
+let picking: number | null = null;
+
 /** The panel reads the state again. No panel is no error. */
 function changed() {
   chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {});
@@ -111,7 +114,10 @@ async function screenshot(tabId: number, windowId: number): Promise<string> {
 
 async function collectPage({ how, tabId, windowId }: Extract<Request, { type: 'collectPage' }>): Promise<string> {
   if (how === 'screenshot') return screenshot(tabId, windowId);
-  const result = await readTab(tabId, how);
+  if (how === 'pick') picking = tabId;
+  const result = await readTab(tabId, how).finally(() => {
+    if (how === 'pick') picking = null;
+  });
   if (result.nothing) {
     throw new Told(
       how === 'selection' ? 'No text is selected on the page.' : how === 'pick' ? 'Nothing was picked.' : 'This page has no readable text. A screenshot may work.',
@@ -144,13 +150,30 @@ async function collectPage({ how, tabId, windowId }: Extract<Request, { type: 'c
   return add([fromText(result, `${result.title}${extra}`)]);
 }
 
-async function collectTabs(tabIds: number[]): Promise<string> {
+/** Esc was pressed in the panel, or its button: the page doesn't hear those. */
+async function stopPick() {
+  if (picking === null) return;
+  await chrome.scripting
+    .executeScript({
+      target: { tabId: picking },
+      func: () => (globalThis as { prepStopPick?: () => void }).prepStopPick?.(),
+    })
+    .catch(() => {});
+}
+
+async function collectTabs(tabIds: number[], files: boolean): Promise<string> {
   const found: db.Found[] = [];
   let unread = 0;
   for (const tabId of tabIds) {
     const result = await readTab(tabId, 'page').catch(() => null);
     if (result?.text) found.push(fromText(result));
-    else unread++;
+    else if (!result) unread++;
+    if (!result || !files) continue;
+    const { links = [], title } = await readTab(tabId, 'files').catch(() => ({ links: [], title: '' }));
+    for (const { url, label, section } of links) {
+      const at = webUrl(url);
+      if (at && looksLikeFile(at, types())) found.push(fromLink(at, label, section || title));
+    }
   }
   if (found.length === 0) throw new Told('None of these tabs could be read.');
   const text = await add(found);
@@ -353,8 +376,11 @@ async function handle(request: Request): Promise<{ text?: string; preview?: Prev
       return { text: 'Reloading. Click the Prep icon to open this panel again.' };
     case 'collectPage':
       return { text: await collectPage(request) };
+    case 'stopPick':
+      await stopPick();
+      return {};
     case 'collectTabs':
-      return { text: await collectTabs(request.tabIds) };
+      return { text: await collectTabs(request.tabIds, request.files) };
     case 'collectLinks':
       return { text: await collectLinks(request.text) };
     case 'select':

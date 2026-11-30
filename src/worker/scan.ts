@@ -3,7 +3,8 @@
 
 import { moodle } from '../adapters/moodle';
 import { FetchError, get, type Got } from '../core/fetch';
-import { looksLikeFile, newItem, safeName, type Item } from '../core/items';
+import { score, wanted } from '../core/find';
+import { endingOf, looksLikeFile, nameFromUrl, newItem, safeName, type Item } from '../core/items';
 import { combine } from '../core/markdown';
 import { sha256 } from '../core/protocol';
 import {
@@ -25,7 +26,7 @@ type App = {
   fromLink: (url: URL, label: string, group: string) => db.Found;
 };
 
-async function parse(got: Got): Promise<PageContent> {
+async function parse(got: Got, whole: boolean): Promise<PageContent> {
   if (!(await chrome.offscreen.hasDocument())) {
     await chrome.offscreen.createDocument({
       url: 'offscreen.html',
@@ -33,7 +34,7 @@ async function parse(got: Got): Promise<PageContent> {
       justification: 'Reads the pages of a course scan without running them.',
     });
   }
-  const page = (await chrome.runtime.sendMessage({ type: 'parse', html: await got.data.text(), url: got.url.href })) as PageContent | null;
+  const page = (await chrome.runtime.sendMessage({ type: 'parse', html: await got.data.text(), url: got.url.href, whole })) as PageContent | null;
   if (!page) throw new FetchError('empty');
   return page;
 }
@@ -59,6 +60,8 @@ const hashOf = (text: string) => sha256(new Blob([text]));
 
 export class Scans {
   #last: Scan | null = null;
+  /** Those after it, from the same click. */
+  #next: Scan[] = [];
   #run: AbortController | null = null;
   #check = false;
 
@@ -71,12 +74,13 @@ export class Scans {
   async restore() {
     const kept = await db.getScan();
     this.#last = kept ? restored(kept) : null;
+    this.#next = await db.getNext();
   }
 
   async state(): Promise<ScanState | null> {
     if (!this.#last) return null;
     const { queue, seen: _, ...rest } = this.#last;
-    return { ...rest, start: cleanUrl(rest.start), waiting: queue.length, check: this.#check };
+    return { ...rest, start: cleanUrl(rest.start), waiting: queue.length, check: this.#check, live: this.isRunning, next: this.#next.length };
   }
 
   plan(address: string, links: Link[]): Plan {
@@ -95,26 +99,50 @@ export class Scans {
 
   async start(request: Extract<Request, { type: 'scanStart' }>): Promise<string> {
     if (this.#run) throw new Told('A scan is running already.');
-    const start = webUrl(request.start);
-    if (!start) throw new Told('A scan needs a web page as its start.');
-    if (!(await net.hasAccess(start))) throw new Told('The extension has no access to this site.');
-    const made = ADAPTERS.map((a) => a.scope?.(start)).find((s) => s);
     const exclude = request.exclude.split('\n').map((e) => e.trim()).filter(Boolean).slice(0, 50);
-    let scope: Scope = made
-      ? { ...made, exclude }
-      : { ...scopeFor(start), path: request.path.startsWith('/') ? request.path : `/${request.path}`, exclude, ...(request.wholeSite ? { wholeSite: true } : {}) };
-    if (request.section) scope = { ...scope, links: await this.#sectionLinks(start, request.section) };
-    if (isTooWide(scope)) throw new Told('This would cover the whole site. Choose a folder or a part of the page, or confirm that you want all of it.');
-    if (!inScope(start, { ...scope, links: [pageKey(start)], exclude: [] })) throw new Told('The start page has to be in the folder you chose.');
+    const single = request.starts.length === 1;
+    const scans: Scan[] = [];
+    let left = 0;
+    for (const address of request.starts) {
+      const start = webUrl(address);
+      if (!start || !(await net.hasAccess(start))) {
+        left++;
+        continue;
+      }
+      // Two tabs of one site, or in one folder, are one scan.
+      if (scans.some((s) => inScope(start, { ...s.scope, exclude: [] }) && (!s.scope.adapter || s.scope.wholeSite)) || scans.some((s) => pageKey(new URL(s.start)) === pageKey(start))) continue;
+      const made = ADAPTERS.map((a) => a.scope?.(start)).find((s) => s);
+      let scope: Scope = { ...(made ?? scopeFor(start)), exclude };
+      if (request.wholeSite) scope = { ...scope, path: made?.path ?? '/', wholeSite: true };
+      else if (single && !made && request.path) scope.path = request.path.startsWith('/') ? request.path : `/${request.path}`;
+      if (single && request.section && !request.wholeSite) scope = { ...scope, links: await this.#sectionLinks(start, request.section) };
+      const fits = inScope(start, { ...scope, links: [pageKey(start)], exclude: [] });
+      if (isTooWide(scope) || !fits) {
+        if (single && !fits && !isTooWide(scope)) throw new Told('The start page has to be in the folder you chose.');
+        left++;
+        continue;
+      }
+      scans.push(newScan(start, scope, request.depth, request.pages, request.find, request.media));
+    }
+    const [first, ...rest] = scans;
+    if (!first) {
+      throw new Told('Nothing could be scanned: this page is at the top of its site, or the extension has no access to it. To cover all of a site, choose “The whole website”.');
+    }
+    // What fitted an earlier search says nothing about this one.
+    await db.changeItems((await db.listItems()).filter((i) => i.score !== undefined).map((i) => i.id), { score: undefined });
     this.#check = false;
-    return this.#go(newScan(start, scope, request.depth, request.pages));
+    this.#next = rest;
+    await db.saveNext(rest);
+    const text = await this.#go(first);
+    const more = rest.length ? ` ${rest.length} more will follow.` : '';
+    return `${text}${more}${left ? ` ${left} could not be scanned. Choose “The whole website” for pages at the top of their site.` : ''}`;
   }
 
   /** The links of one part of the start page, read anew. */
   async #sectionLinks(start: URL, section: string): Promise<string[]> {
     const got = await this.#get(start, { origin: start.origin, path: '/', params: {}, exclude: [], wholeSite: true });
     if (got.type !== 'html') throw new Told('The start page could not be read.');
-    const links = (await parse(got)).links.filter((l) => l.section === section).map((l) => webUrl(l.url));
+    const links = (await parse(got, false)).links.filter((l) => !l.media && l.section === section).map((l) => webUrl(l.url));
     const keys = links.filter((u) => u !== null).map(pageKey);
     if (keys.length === 0) throw new Told('No links were found in this part of the page. It may only show them in a tab.');
     return keys;
@@ -132,6 +160,8 @@ export class Scans {
   async resume(): Promise<string> {
     if (this.#run) throw new Told('A scan is running already.');
     const last = this.#last;
+    // Stopped by the browser between two scans: the next one is to go on.
+    if (last?.state === 'done' && this.#next.length > 0) return this.#goNext();
     if (!last || !['paused', 'interrupted', 'sign_in'].includes(last.state)) throw new Told('There is no scan to go on with.');
     if (!(await net.hasAccess(new URL(last.start)))) throw new Told('The extension has no access to this site any more.');
     return this.#go(last);
@@ -144,7 +174,7 @@ export class Scans {
     const start = new URL(last.start);
     if (!(await net.hasAccess(start))) throw new Told('The extension has no access to this site any more.');
     this.#check = true;
-    return this.#go(newScan(start, last.scope, last.depth, last.maxPages));
+    return this.#go(newScan(start, last.scope, last.depth, last.maxPages, last.find, last.media));
   }
 
   halt(how: 'pause' | 'stop') {
@@ -152,6 +182,9 @@ export class Scans {
   }
 
   async stop() {
+    // All of them: they were one click.
+    this.#next = [];
+    await db.saveNext([]);
     if (this.#run) return this.halt('stop');
     if (!this.#last || this.#last.state === 'done') return;
     this.#last.state = 'stopped';
@@ -161,7 +194,18 @@ export class Scans {
   async clear() {
     if (this.#run) throw new Told('Stop the scan first.');
     this.#last = null;
+    this.#next = [];
     await db.clearHistory();
+  }
+
+  async #goNext(): Promise<string> {
+    const [next, ...rest] = this.#next;
+    if (!next) throw new Told('There is no scan to go on with.');
+    this.#next = rest;
+    // First the one that starts: stopped in between, it is there twice, never lost.
+    await db.saveScan(next);
+    await db.saveNext(rest);
+    return this.#go(next);
   }
 
   /** Runs on after its answer: the panel is told of every step. */
@@ -178,6 +222,8 @@ export class Scans {
       .finally(async () => {
         this.#run = null;
         await chrome.offscreen.closeDocument().catch(() => {});
+        // Only after one that is done: paused or signed out, it is the user's turn.
+        if (scan.state === 'done' && this.#next.length > 0 && !this.#run) await this.#goNext().catch(() => {});
         this.app.changed();
       });
     return 'The scan has started. You can close this panel; the list keeps what was found.';
@@ -204,6 +250,8 @@ export class Scans {
       await db.saveHistory(key, content ?? before ?? '');
       return before && content !== null && before !== content ? 'changed' : 'new';
     };
+    const want = wanted(this.#last?.find ?? '');
+    const fits = (texts: string[], type: string) => (want.length > 0 ? { score: score(want, texts, type) } : {});
     return {
       adapters: ADAPTERS,
       get: (url, scan) => this.#get(url, scan.scope, signal),
@@ -212,10 +260,11 @@ export class Scans {
       onPage: async (got, page) => {
         const status = await compare(got.url, await hashOf(page.text));
         const old = (await known(got.url)).filter((i) => i.kind === 'page');
-        // Known and the same, or only there to lead on.
-        if (old.length > 0 && status !== 'changed') return;
+        const how = fits([page.title, page.text.slice(0, 20_000)], 'page');
+        // Known and the same: it may fit what is looked for now.
+        if (old.length > 0 && status !== 'changed') return db.changeItems(old.map((i) => i.id), how);
         if (!page.text && !page.needsBrowser) return;
-        const item = newItem({ kind: 'page', group: page.title, title: page.title, url: got.url.href, type: 'md', status });
+        const item = newItem({ kind: 'page', group: page.title, title: page.title, url: got.url.href, type: 'md', status, ...how });
         if (page.needsBrowser) return add({ item: { ...item, status: 'unsupported', problem: 'needs_browser' } });
         // What wasn't sent yet is replaced by how it is now.
         await db.removeItems(old.filter((i) => i.status !== 'sent').map((i) => i.id));
@@ -226,7 +275,19 @@ export class Scans {
       },
       onFile: async (url, link, page) => {
         await compare(url, null);
-        if ((await known(url)).length === 0) await add(this.app.fromLink(url, link.label, link.section || page));
+        const ending = endingOf(url);
+        const isImage = link.media === 'image';
+        const how = fits([link.label, nameFromUrl(url), link.section, page], isImage ? 'image' : ending);
+        const old = await known(url);
+        if (old.length > 0) return db.changeItems(old.map((i) => i.id), how);
+        const group = link.section || page;
+        if (!isImage) {
+          const found = this.app.fromLink(url, link.label, group);
+          return add({ ...found, item: { ...found.item, ...how } });
+        }
+        const type = ['png', 'jpg', 'jpeg'].includes(ending) ? ending : '';
+        const title = link.label || nameFromUrl(url) || 'Picture';
+        await add({ item: newItem({ kind: 'image', group, title, url: url.href, type, ...how }) });
       },
       onFoundFile: async (got) => {
         const status = await compare(got.url, await sha256(got.data));
@@ -234,7 +295,8 @@ export class Scans {
         if (old.length > 0 && status !== 'changed') return;
         await db.removeItems(old.filter((i) => i.status !== 'sent').map((i) => i.id));
         const name = safeName(got.name, got.type);
-        const item = newItem({ kind: 'file', group: 'Files', title: name, name, url: got.url.href, type: got.type, status });
+        const how = fits([got.name], got.type);
+        const item = newItem({ kind: 'file', group: 'Files', title: name, name, url: got.url.href, type: got.type, status, ...how });
         await add({ item, data: got.data });
       },
       onFailed: async (url, problem) => {

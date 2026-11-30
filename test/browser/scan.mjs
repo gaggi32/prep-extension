@@ -82,6 +82,25 @@ const server = createServer((q, s) => {
       return send(page('Tief 1', `<p>Eins.</p>${a('/course/deep/2')}`));
     case '/course/deep/2':
       return send(page('Tief 2', `<p>Zwei.</p>${a('/course/deep/3')}`));
+    case '/site/':
+      // Its menu is outside the content, and what is looked for comes last.
+      return send(
+        `<!doctype html><meta charset="utf-8"><title>Velosite</title><nav>${a('/site/menu', 'Mehr')}${a('/user/logout', 'Abmelden')}</nav>
+         <main><h1>Velosite</h1><p>Alles rund ums Velo.</p>${a('/site/a', 'Impressum')}${a('/site/b', 'Anreise')}${a('/site/goals', 'Lernziele Bremsen')}
+         <img src="/img/brake.png" alt="Bremsen von vorne"><img src="/img/icon.png" width="16" height="16">
+         <video src="/media/ride.mp4"></video><iframe src="/site/embedded"></iframe></main>`,
+      );
+    case '/site/a':
+    case '/site/b':
+      return send(page(pathname, '<p>Etwas anderes.</p>'));
+    case '/site/menu':
+      return send(page('Mehr', `<p>Noch mehr.</p>${a('/files/Bremsen_Lernziele.pdf', 'Übersicht')}${a('/far/away', 'Weit')}`));
+    case '/far/away':
+      return send(page('Weit weg', '<p>Ausserhalb des Ordners.</p>'));
+    case '/site/goals':
+      return send(page('Lernziele Bremsen', '<p>Du kannst Bremsen einstellen.</p>'));
+    case '/two/':
+      return send(page('Zweiter Tab', `<p>Der zweite Tab.</p>${a('/files/second.pdf', 'Zweite Datei')}`));
     case '/course/new':
       return send(page('Neues Kapitel', '<p>Neu.</p>'));
     default:
@@ -138,7 +157,7 @@ try {
   const scanned = () => log.filter((l) => !l.byPage).map((l) => l.url);
 
   log.length = 0;
-  await press('Scan a course…');
+  await press('Scan website…');
   await until('what it will cover', () => panel.$('#scan-path'));
   check('it starts with the course’s folder', (await panel.$eval('#scan-path', (el) => el.value)) === '/course/');
   const limits = await panel.evaluate(() => ['scan-depth', 'scan-pages'].map((i) => document.getElementById(i).value).join());
@@ -221,6 +240,58 @@ try {
   await press('Clear history');
   await until('no history', async () => (await text('#history')).startsWith('0 entries'));
   check('the history can be cleared', await panel.$eval('#scan', (el) => el.hidden));
+
+  // The whole site, looking for something.
+  await tab.goto(`${base}/site/`);
+  log.length = 0;
+  await press('Scan website…');
+  await until('the scan', () => panel.$('#scan-find'));
+  await panel.type('#scan-find', 'Lernziele Bremsen');
+  await panel.evaluate(() => document.getElementById('scan-whole').click());
+  const wide = await panel.evaluate(() => ['scan-depth', 'scan-pages'].map((i) => document.getElementById(i).value).join());
+  check('a whole site has higher limits', wide === '5,300', wide);
+  await panel.screenshot({ path: path.join(pictures, 'scan-site.png'), fullPage: true });
+  await press('Start scan');
+  await until('its last page', () => scanned().includes('/far/away'), 30_000);
+  await status('Done', 20_000);
+  check('what fits is opened first', scanned().indexOf('/site/goals') === 1, scanned());
+  check('its menus and other folders are followed', ['/site/menu', '/far/away'].every((u) => scanned().includes(u)), scanned());
+  check('media and what is embedded are never opened', !scanned().some((u) => /img|media|embedded|logout|\.pdf/.test(u)), scanned());
+  const fitting = await items();
+  check('only what fits is shown', fitting.some((i) => i.name === 'Bremsen_Lernziele.pdf') && !fitting.some((i) => i.name === 'Weit weg.md'), fitting);
+  await panel.screenshot({ path: path.join(pictures, 'scan-found.png'), fullPage: true });
+  await panel.evaluate(() => document.getElementById('matches').click());
+  const everything = await until('everything', async () => {
+    const all = await items();
+    return all.some((i) => i.name === 'Weit weg.md') && all;
+  });
+  check('a picture is found, the icon is not', (await panel.evaluate(() => document.body.textContent.includes('Bremsen von vorne'))) && !everything.some((i) => i.name.includes('icon')), everything);
+  check('a video is listed', everything.some((i) => i.name.includes('ride')), everything);
+
+  // Open tabs, with the files they link to, then a scan from both.
+  const second = await browser.newPage();
+  await second.goto(`${base}/two/`);
+  await panel.bringToFront();
+  const choose = async (how) => {
+    await press('Open tabs…');
+    await until('the tabs', () => panel.$('input[name="tabs-how"]'));
+    await panel.evaluate((how) => {
+      for (const row of document.querySelectorAll('#dialog .tabs input')) if (row.closest('li').textContent.includes('localhost')) row.click();
+      document.querySelector(`input[name="tabs-how"][value="${how}"]`).click();
+    }, how);
+    if (how === 'files') await panel.screenshot({ path: path.join(pictures, 'tabs.png'), fullPage: true });
+    await press('Continue');
+  };
+  log.length = 0;
+  await choose('files');
+  await until('the second tab’s file', async () => (await items()).some((i) => i.name === 'second.pdf'));
+  check('the tabs’ files are only listed', scanned().length === 0, scanned());
+  await choose('scan');
+  await until('the scan of the tabs', () => panel.$('#scan-find'));
+  await press('Start scan');
+  await until('both were begun', () => ['/site/', '/two/'].every((u) => scanned().includes(u)), 30_000);
+  await status('Done', 30_000);
+  check('each stays in its own part', !scanned().includes('/far/away'), scanned());
   check('no errors in the panel', problems.length === 0, problems);
 } catch (err) {
   failed = err;

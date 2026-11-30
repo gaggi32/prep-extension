@@ -78,7 +78,7 @@ try {
   await tidy();
   await panel.screenshot({ path: join(root, 'docs/images/panel.png') });
   await panel.evaluate(() => scrollTo(0, 0));
-  await press('Scan a course…');
+  await press('Scan website…');
   await tidy();
   await panel.screenshot({ path: join(root, 'docs/images/scan.png') });
   const scan = await shot();
