@@ -132,6 +132,17 @@ await runTest(async () => {
     await sleep(500);
     await prep.click('allow');
     await says('Connected to Prep');
+    await says('The test file arrived');
+    const { pairings } = await prep.invoke('browser_status');
+    check('Prep counts it as connected after the test file', pairings.length === 1 && pairings[0].testedAt > 0 && pairings[0].version === '0.1.0', pairings);
+    check('the test file isn’t listed', (await prep.invoke('list_imports')).items.length === 0);
+    await prep.run(`location.hash = '#/settings/browser'`);
+    await until('the guide', () => prep.run(`document.body.textContent.includes('Choose your browser')`));
+    await sleep(800);
+    await prep.picture('5-guide');
+    const diagnostics = await prep.invoke('extension_diagnostics');
+    console.log(diagnostics.replace(/^/gm, '    '));
+    check('diagnostics have no paths, addresses or ids', !/[\\/]{1,2}(users|home)|https?:|[a-p]{32}|localhost/i.test(diagnostics), diagnostics);
     check('allowed in Prep, the panel says so', (await text('#prep-status')).startsWith('Connected to Prep'));
 
     await press('This page');
