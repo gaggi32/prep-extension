@@ -139,6 +139,8 @@ export type Scope = {
   links?: string[];
   /** The user said so. */
   wholeSite?: boolean;
+  /** The adapter that made this scope. Its rules always hold then: they are what keeps it tight. */
+  adapter?: string;
   /** Parts of addresses to leave out. */
   exclude: string[];
 };
@@ -151,7 +153,7 @@ export function scopeFor(start: URL): Scope {
 
 /** A scope that would cover a whole site without the user having said so. */
 export function isTooWide(scope: Scope): boolean {
-  return scope.path === '/' && !scope.wholeSite && !scope.links && Object.keys(scope.params).length === 0;
+  return scope.path === '/' && !scope.wholeSite && !scope.adapter && !scope.links && Object.keys(scope.params).length === 0;
 }
 
 export function inScope(url: URL, scope: Scope): boolean {
