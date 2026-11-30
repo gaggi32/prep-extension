@@ -77,7 +77,7 @@ works once the repo is public)
 
 ## Notes for the review
 
-> The extension needs the Prep desktop app, version 0.4.0 or newer, from
+> The extension needs the Prep desktop app, version 0.4.1 or newer, from
 > https://github.com/gaggi32/prep/releases. In Prep, open Settings → browser extension and
 > follow the steps from "Connect and test". No login is needed. Without Prep, you can
 > test collecting on any public page with "This page", "Linked files" and "Save to Downloads".

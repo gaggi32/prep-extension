@@ -26,7 +26,7 @@ Opera and Chromium can be chosen too. Firefox and Safari don't work.
 
 ## Install
 
-You need Prep 0.4.0 or newer, and a browser with Chromium 116 or newer.
+You need Prep 0.4.1 or newer, and a browser with Chromium 116 or newer.
 
 1. In Prep, open **Settings → browser extension → set up extension**.
 2. Follow the steps there. Prep downloads the extension, checks its signature and shows its folder.
@@ -45,7 +45,7 @@ panel. You can go back to the version before.
 
 | Extension | Needs Prep | Protocol |
 |---|---|---|
-| 0.1 | 0.4.0 or newer | 1 |
+| 0.1 | 0.4.1 or newer | 1 |
 
 If two versions don't fit, the extension says which one to update.
 
