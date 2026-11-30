@@ -21,6 +21,7 @@ export const FETCH_MESSAGES = {
   risky: 'This link might change something on the site, so it wasn’t opened.',
   web_page: 'This link is a web page, not a file. Open it and choose “This page”.',
   empty: 'There is nothing in it.',
+  not_saved: 'The browser could not save this file. Look at its downloads list.',
   lost: 'What was collected is gone. Collect it again.',
 } as const;
 
@@ -46,6 +47,7 @@ export type Item = {
   stored: boolean;
   /** Of its transfer to Prep: the same after a break. */
   transfer: string;
+  /** Its place in the list: see `placeOf`. */
   at: number;
 };
 
@@ -136,6 +138,12 @@ export function newItem(fields: Pick<Item, 'kind' | 'group' | 'title' | 'url'> &
     name: safeName(fields.name ?? fields.title, type),
   };
 }
+
+/**
+ * The place of the `index`th item found at `now`. Whole numbers: at the size
+ * of a date, a number can't hold a ten-thousandth of a millisecond.
+ */
+export const placeOf = (now: number, index: number) => now * 1000 + index;
 
 /** Items that are the same as one before them: by address, or by name and size. */
 export function duplicates(items: Item[]): Set<string> {

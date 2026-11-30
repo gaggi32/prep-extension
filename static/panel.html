@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prep</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="card">
+      <h1>Prep</h1>
+      <p id="prep-status" role="status"></p>
+      <div id="prep-buttons" class="row"></div>
+      <div id="repair" hidden>
+        <p>To repair the connection:</p>
+        <ol>
+          <li>Open Prep on this computer.</li>
+          <li>Go to Settings → Browser extension and follow the steps there.</li>
+          <li>Come back here and click Check connection.</li>
+        </ol>
+        <p>Until then, you can save what you selected to your Downloads folder.</p>
+      </div>
+    </header>
+
+    <main>
+      <div id="message" class="note" role="status" aria-live="polite" hidden></div>
+
+      <section id="collect" class="card" aria-labelledby="collect-title">
+        <h2 id="collect-title">Collect</h2>
+        <div class="grid">
+          <button type="button" class="btn" data-how="page">This page</button>
+          <button type="button" class="btn" data-how="selection">Selected text</button>
+          <button type="button" class="btn" data-how="pick">Pick a part…</button>
+          <button type="button" class="btn" data-how="files">Linked files</button>
+          <button type="button" class="btn" data-how="images">Pictures</button>
+          <button type="button" class="btn" data-how="screenshot">Screenshot</button>
+          <button type="button" class="btn" id="tabs">Open tabs…</button>
+        </div>
+        <details>
+          <summary>Paste links</summary>
+          <form id="links-form">
+            <label for="links">Links to files, one per line</label>
+            <textarea id="links" rows="4" spellcheck="false" required></textarea>
+            <button type="submit" class="btn">Add links</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="list-title">
+        <h2 id="list-title">Review</h2>
+        <div id="tools" class="tools" hidden>
+          <input id="search" type="search" placeholder="Search" aria-label="Search" />
+          <select id="kind" aria-label="Show">
+            <option value="all">Everything</option>
+            <option value="page">Pages</option>
+            <option value="file">Files</option>
+            <option value="image">Pictures</option>
+            <option value="screenshot">Screenshots</option>
+          </select>
+          <select id="status" aria-label="Status">
+            <option value="all">Any status</option>
+            <option value="new">New</option>
+            <option value="failed">Failed</option>
+            <option value="sent">Already sent</option>
+            <option value="unsupported">Can’t be used</option>
+          </select>
+          <select id="sort" aria-label="Sort by">
+            <option value="found">As found</option>
+            <option value="name">By name</option>
+            <option value="type">By type</option>
+            <option value="size">By size</option>
+          </select>
+        </div>
+        <div id="list"></div>
+      </section>
+
+      <details class="card">
+        <summary>Access and privacy</summary>
+        <p>
+          What you choose goes only to Prep on this computer, and only when you click Send to Prep. Claude reads it when
+          you make a pack with it in Prep. Nothing goes to the extension’s developer.
+        </p>
+        <h3>Sites the extension has access to</h3>
+        <ul id="sites" class="items"></ul>
+      </details>
+    </main>
+
+    <footer>
+      <div id="totals" aria-live="polite"></div>
+      <progress id="progress" aria-label="Sent" hidden></progress>
+      <span id="progress-text" role="status"></span>
+      <div id="actions" class="row"></div>
+    </footer>
+
+    <dialog id="dialog"></dialog>
+    <script src="panel.js" type="module"></script>
+  </body>
+</html>

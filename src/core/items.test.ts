@@ -7,6 +7,7 @@ import {
   nameFromHeader,
   nameFromUrl,
   newItem,
+  placeOf,
   safeName,
   totals,
   typeOf,
@@ -70,6 +71,15 @@ describe('the list', () => {
     expect(names({ status: 'sent' })).toEqual([['Week 1', 'a.md']]);
     expect(names({ search: ' week 2 ' })).toEqual([['Week 2', 'b2.pdf']]);
     expect(items[0]!.name).toBe('b10.pdf');
+  });
+
+  it('keeps the order things were found in', () => {
+    const now = Date.UTC(2100, 0, 1);
+    const places = Array.from({ length: 1000 }, (_, i) => placeOf(now, i));
+    expect(new Set(places).size).toBe(1000);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+    expect(placeOf(now + 1, 0)).toBeGreaterThan(places.at(-1)!);
+    expect(Number.isSafeInteger(places.at(-1))).toBe(true);
   });
 
   it('finds duplicates and counts', () => {

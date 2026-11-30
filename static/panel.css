@@ -1,0 +1,347 @@
+/* Prep's look (its tokens.css): paper, ink, and plum for the main action. */
+
+:root {
+  color-scheme: light dark;
+  --paper: #f6f4ef;
+  --panel: #fffefb;
+  --panel-2: #f0ede6;
+  --ink: #1c1a17;
+  --ink-soft: #5d5850;
+  --line: rgba(28, 26, 23, 0.17);
+  --accent: #6b4a7a;
+  --accent-soft: #efe7f2;
+  --on-accent: #fffefb;
+  --teal: #416449;
+  --rust: #a03c22;
+  --gold: #7a5813;
+  --err-bg: #f7e9e3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131210;
+    --panel: #1b1a17;
+    --panel-2: #25231f;
+    --ink: #ece7dd;
+    --ink-soft: #aba498;
+    --line: rgba(236, 231, 221, 0.2);
+    --accent: #c3a6d3;
+    --accent-soft: #2a2230;
+    --on-accent: #131210;
+    --teal: #8fb594;
+    --rust: #e07b59;
+    --gold: #d6a64c;
+    --err-bg: #2b1a14;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100vh;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 10px 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  overflow-wrap: anywhere;
+}
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+}
+h1,
+h2,
+h3,
+p,
+ol {
+  margin: 0 0 6px;
+}
+h1 {
+  font-size: 18px;
+}
+h2 {
+  font-size: 15px;
+}
+h3 {
+  margin-top: 10px;
+  font-size: 14px;
+}
+ol {
+  padding-left: 20px;
+}
+
+.card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+summary {
+  padding: 4px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+#collect details {
+  margin-top: 10px;
+}
+#prep-status::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border: 2px solid var(--ink-soft);
+  border-radius: 50%;
+}
+#prep-status[data-state='connected']::before {
+  border-color: var(--teal);
+  background: var(--teal);
+}
+#prep-status[data-state='problem']::before {
+  border-color: var(--rust);
+  background: var(--rust);
+}
+
+.note {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.note--err {
+  background: var(--err-bg);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.btn {
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.btn:hover:enabled {
+  background: var(--panel-2);
+}
+.btn--main,
+.btn--main:hover:enabled {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn--small {
+  min-height: 28px;
+  padding: 2px 10px;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.link {
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+input[type='search'],
+input[type='text'],
+select,
+textarea {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+textarea {
+  margin: 4px 0 8px;
+  resize: vertical;
+}
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.tools #search {
+  grid-column: 1 / -1;
+}
+
+.group__head {
+  display: flex;
+  gap: 9px;
+  padding: 8px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.group__count {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item,
+.site {
+  display: flex;
+  gap: 9px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.site {
+  align-items: center;
+  justify-content: space-between;
+}
+.item__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.item__name {
+  font-weight: 600;
+}
+.item__facts,
+.empty {
+  color: var(--ink-soft);
+}
+.item__problem {
+  color: var(--rust);
+}
+.item__buttons {
+  display: flex;
+  gap: 14px;
+}
+.status {
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.status[data-status='sent'] {
+  color: var(--teal);
+}
+.status[data-status='failed'] {
+  color: var(--rust);
+}
+.status[data-status='changed'],
+.status[data-status='duplicate'] {
+  color: var(--gold);
+}
+
+footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -10px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+footer p {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+/* A low window must not be all footer. */
+@media (max-height: 500px) {
+  footer {
+    position: static;
+  }
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+dialog {
+  width: min(560px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+dialog form,
+dialog .row {
+  margin-top: 8px;
+}
+dialog input[type='text'] {
+  margin-top: 4px;
+}
+.tab {
+  display: flex;
+  gap: 9px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.preview {
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+}
+pre.preview {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  font: 12px/1.5 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
