@@ -24,7 +24,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run package -- check
-      - name: The test browser
-        run: npx puppeteer browsers install chrome --install-deps
+      - name: The test browser, with its sandbox (Ubuntu blocks it otherwise)
+        run: |
+          npx puppeteer browsers install chrome
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test:browser
       - run: npm run test:scan
