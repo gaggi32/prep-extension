@@ -25,24 +25,14 @@ gets them, make a new key and release a Prep with it at once.
 The second line of `prep-extension.pub` is the **public** key. It goes into Prep's
 `src-tauri/src/extension_release.rs`: `pub const RELEASE_KEY: Option<&str> = Some("RW…");`
 
-### 3. Get the permanent id
-1. Register at the [Chrome Web Store dashboard](https://chrome.google.com/webstore/devconsole).
-   There is a one-time fee. Google's documentation names no amount, so read it there before you
-   pay. The account's e-mail can't be changed later, and may be shown publicly.
-2. Run `npm run package -- stores`. Click **Add new item** and upload
-   `release/prep-extension-X.Y.Z-chrome.zip`. **Don't submit it.**
-3. Open **Package → View public key**. Put the text between the BEGIN and END lines, without
-   line breaks, into `directKey` in `release.config.json`.
-4. Build the direct install and load it in a separate profile. Its id has to be the dashboard's
-   item id. If it isn't, stop: the two can't share an id, and Prep needs both.
-5. Put that id into `RELEASED` in Prep's `src-tauri/src/browser_setup.rs`.
+### 3. The permanent id (done 2026-11-30)
+`adfppfenohabmlggapmmipkjefbianma`, from `directKey` in `release.config.json`, also in
+`RELEASED` in Prep's `src-tauri/src/browser_setup.rs`. **Never change it:** every direct install
+would lose its connection and have to be added again. The owner chose to start without a
+store, so the key was made here. Its private half was never kept, and isn't needed.
 
-Without a store account, the key of any new RSA key pair gives a permanent id too (only its
-public half is needed). A later Chrome store version would then have another id, so decide
-this before the first release.
-
-Edge gives its own id: see "Stores". It also goes into `RELEASED`, with a Prep release
-**before** the Edge version is published.
+A store version would probably get an id of its own. It has to be in `RELEASED`, in a released
+Prep, **before** that version is published.
 
 ### 4. Create the repo
 Create `gaggi32/prep-extension` as **private** and push `main`. Then:
@@ -87,7 +77,8 @@ doesn't go back to a lower one by itself.
 
 The texts and answers are in [store/listing.md](../store/listing.md).
 
-**Chrome Web Store:** open the draft from step 3, upload the new `-chrome.zip`, fill in
+**Chrome Web Store:** open the draft, or make one with **Add new item** (there is a one-time fee; Google's documentation
+names no amount), upload the new `-chrome.zip`, fill in
 **Store listing**, **Privacy** and **Distribution**, then **Submit for review**. Turn off
 automatic publishing. Before you publish, compare the item id with Prep's list.
 
@@ -98,8 +89,8 @@ extension**. Upload `-edge.zip` and fill in **Availability** (start with **Hidde
 list, release that Prep, and only then publish. Certification can take up to seven business days.
 
 Once a listing is really there, add its exact address to Prep's guide, and not before. Users who
-move to a store version first remove the direct install. In Chrome, a shared id means that both
-can't be active at once. In Edge the ids differ, so the guide says it.
+move to a store version first remove the direct install. With different ids, both could be
+active at once, so the guide tells them to remove the old one.
 
 ## Not verified
 

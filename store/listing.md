@@ -1,5 +1,7 @@
 # Store listing
 
+**Not used for now:** the owner chose to start with the direct install only (2026-11-30).
+
 For the Chrome Web Store and Edge Add-ons. Steps: `docs/RELEASING.md`. Check each store's
 current fields and picture sizes when submitting. Edge's sizes below were checked on
 2026-11-30; Chrome's were not.
