@@ -57,6 +57,8 @@ export type Hello = {
   types: string[];
   paired: boolean;
   minExt: string;
+  /** The version in Prep's folder for the direct install. Older Preps don't say. */
+  installed?: string | null;
 };
 
 type Fields = Record<string, unknown>;
@@ -76,6 +78,7 @@ export function readHello(x: Fields): Hello {
     isStrings(x.features) &&
     isStrings(x.types) &&
     typeof x.paired === 'boolean' &&
+    (x.installed === undefined || x.installed === null || isVersion(x.installed)) &&
     isObject(l) &&
     ['file', 'chunk', 'open', 'store', 'used', 'sources'].every((name) => isSize(l[name])) &&
     // Within what the browser lets through, and more than nothing.
@@ -83,6 +86,13 @@ export function readHello(x: Fields): Hello {
     (l.chunk as number) <= 512 * 1024;
   if (!right) throw new PrepError('bad_message');
   return x as unknown as Hello;
+}
+
+/** Whether version `a` is newer than `b`. */
+export function isNewer(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x![i] !== y![i]) return x![i]! > y![i]!;
+  return false;
 }
 
 /** The part of a native messaging port that is used, so that tests can stand in for it. */

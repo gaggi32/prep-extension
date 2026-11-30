@@ -341,7 +341,16 @@ async function handle(request: Request): Promise<{ text?: string; preview?: Prev
       return {};
     case 'pair':
       await prep.pair();
-      return { text: 'Connected to Prep.' };
+      await prep.test();
+      return { text: 'Connected to Prep. The test file arrived.' };
+    case 'test':
+      await prep.test();
+      return { text: 'The connection works: the test file arrived.' };
+    case 'reload':
+      if (sending || scans.isRunning) throw new Told('Wait until the scan and everything being sent are done.');
+      // After the answer.
+      setTimeout(() => chrome.runtime.reload(), 300);
+      return { text: 'Reloading. Click the Prep icon to open this panel again.' };
     case 'collectPage':
       return { text: await collectPage(request) };
     case 'collectTabs':

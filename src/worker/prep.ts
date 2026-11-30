@@ -1,6 +1,6 @@
 // The connection to Prep: opened when it is needed, shared by all transfers.
 
-import { Connection, PrepError, type Hello, type Port } from '../core/protocol';
+import { Connection, isNewer, PrepError, sendFile, type Hello, type Port } from '../core/protocol';
 import type { PrepState } from '../messages';
 
 /** Set when the extension is built: development has a host of its own. */
@@ -21,7 +21,7 @@ export function onPrepChange(cb: () => void) {
 
 function set(next: PrepState) {
   // What Prep takes is still good to know while it is closed.
-  state = { ...(state.hello ? { hello: state.hello } : {}), ...next };
+  state = { ...(state.hello ? { hello: state.hello } : {}), ...(state.update ? { update: state.update } : {}), ...next };
   changed();
 }
 
@@ -54,7 +54,12 @@ async function open(start: boolean) {
     current = { connection, hello };
     const { app, limits, types } = hello;
     await chrome.storage.local.set({ [LAST]: { app, limits, types } });
-    set({ state: hello.paired ? 'connected' : 'not_paired', hello: { app, limits, types } });
+    const own = chrome.runtime.getManifest();
+    // Only one that was loaded from a folder. A store updates its own, and
+    // gives them an update_url.
+    const update = !own.update_url && hello.installed && isNewer(hello.installed, own.version) ? hello.installed : null;
+    const known = { hello: { app, limits, types }, ...(update ? { update } : {}) };
+    set({ state: hello.paired ? 'connected' : 'not_paired', ...known });
     return current;
   } catch (err) {
     connection.close();
@@ -93,6 +98,19 @@ export async function pair() {
   await chrome.storage.local.set({ [SECRET]: secret });
   prep.hello.paired = true;
   set({ state: 'connected' });
+}
+
+/** Prep counts as connected only once this file has arrived. */
+export async function test() {
+  const { connection, hello } = await connectPaired();
+  await sendFile(connection, hello, {
+    transfer: crypto.randomUUID(),
+    name: 'Test.txt',
+    kind: 'txt',
+    data: new Blob(['This is an invented test file. Prep deletes it.\n']),
+    source: { title: 'Test', url: '' },
+    test: true,
+  });
 }
 
 /** Prep says it doesn't know this browser any more. */

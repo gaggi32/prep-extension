@@ -10,6 +10,8 @@ export type PrepState = {
   problem?: Code;
   /** What Prep takes; kept from the last connection. */
   hello?: Pick<Hello, 'app' | 'limits' | 'types'>;
+  /** A newer version is in the folder this one was loaded from. */
+  update?: string;
 };
 
 export type Sending = {
@@ -31,6 +33,9 @@ export type Request =
   /** `start`: Prep may be started. */
   | { type: 'check'; start: boolean }
   | { type: 'pair' }
+  /** A small invented file, which Prep checks and deletes. */
+  | { type: 'test' }
+  | { type: 'reload' }
   | { type: 'collectPage'; how: 'page' | 'selection' | 'pick' | 'files' | 'images' | 'screenshot'; tabId: number; windowId: number }
   | { type: 'collectTabs'; tabIds: number[] }
   | { type: 'collectLinks'; text: string }
@@ -68,7 +73,7 @@ const STRINGS: Record<string, string[]> = {
   scanStart: ['start', 'path', 'exclude', 'section'],
 };
 const ID_LISTS = new Set(['select', 'remove', 'combine', 'send', 'save']);
-const PLAIN = new Set(['state', 'pair', 'cancelSending', 'showInPrep', 'scanResume', 'scanPause', 'scanStop', 'scanCheck', 'clearHistory']);
+const PLAIN = new Set(['state', 'pair', 'test', 'reload', 'cancelSending', 'showInPrep', 'scanResume', 'scanPause', 'scanStop', 'scanCheck', 'clearHistory']);
 const HOWS = new Set(['page', 'selection', 'pick', 'files', 'images', 'screenshot']);
 
 /** A request that is whole, or null. */

@@ -138,6 +138,11 @@ function drawPrep() {
     (prep.state === 'problem' || prep.state === 'unknown') &&
       button('Check connection', () => void run({ type: 'check', start: true }, 'Looking for Prep, and starting it if it is closed…')),
     prep.state === 'connected' && button('Show in Prep', () => void run({ type: 'showInPrep' })),
+    prep.state === 'connected' && button('Test connection', () => void run({ type: 'test' }, 'Sending a small test file…')),
+    prep.update !== undefined &&
+      !state.sending &&
+      state.scan?.state !== 'running' &&
+      button('Reload to update', () => void run({ type: 'reload' })),
   );
   byId('repair').hidden = !(prep.state === 'problem' && ['no_host', 'forbidden', 'wrong_origin', 'prep_unavailable'].includes(prep.problem ?? ''));
 }

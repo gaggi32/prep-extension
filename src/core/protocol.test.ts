@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { Connection, disconnectCode, MESSAGES, readHello, sendFile, sha256, type Hello, type Port } from './protocol';
+import { Connection, disconnectCode, isNewer, MESSAGES, readHello, sendFile, sha256, type Hello, type Port } from './protocol';
 
 type Message = Record<string, unknown>;
 
@@ -148,6 +148,7 @@ describe('the connection', () => {
     expect(readHello({ ...HELLO })).toEqual(HELLO);
     for (const wrong of [
       { app: 'x' },
+      { installed: '<b>' },
       { protocol: 2 },
       { types: 'pdf' },
       { paired: 1 },
@@ -158,6 +159,8 @@ describe('the connection', () => {
     ]) {
       expect(() => readHello({ ...HELLO, ...wrong })).toThrow(MESSAGES.bad_message);
     }
+    expect(readHello({ ...HELLO, installed: '0.2.0' }).installed).toBe('0.2.0');
+    expect([isNewer('0.10.0', '0.9.9'), isNewer('1.0.0', '1.0.0'), isNewer('0.9.0', '1.0.0')]).toEqual([true, false, false]);
     const p = prep(() => ({ pairing: 'short' }));
     await expect(p.connection.pair()).rejects.toMatchObject({ code: 'bad_message' });
   });

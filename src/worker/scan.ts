@@ -64,6 +64,10 @@ export class Scans {
 
   constructor(private readonly app: App) {}
 
+  get isRunning(): boolean {
+    return this.#run !== null;
+  }
+
   async restore() {
     const kept = await db.getScan();
     this.#last = kept ? restored(kept) : null;
