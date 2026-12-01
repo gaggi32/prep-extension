@@ -1,5 +1,6 @@
-// npm run test:scan: a course scan with the built extension in Chrome for
-// Testing, headless, on an invented site. Its log proves what was opened.
+// npm run test:scan: what is asked in the chat becomes a search and then a
+// document, with the built extension in Chrome for Testing, headless, on an
+// invented site. Its log proves what was opened. Prep and Claude are stand-ins.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,6 +8,8 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
+
+import { standIn } from './stand-in.mjs';
 
 const root = path.join(import.meta.dirname, '../..');
 execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs'), 'test'], { stdio: 'inherit' });
@@ -44,7 +47,8 @@ const other = createServer((q, s) => {
   s.end();
 });
 const otherPort = await listen(other, '127.0.0.1');
-const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1>${body}</main>`;
+const NOTICE = 'Diese Seite gehört zum erfundenen Velokurs. Alles darauf darf im Unterricht verwendet werden, auch in Teilen.';
+const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1><p>${NOTICE}</p>${body}</main>`;
 const a = (to, text = 'weiter') => `<p><a href="${to}">${text}</a></p>`;
 
 const server = createServer((q, s) => {
@@ -79,9 +83,11 @@ const server = createServer((q, s) => {
     case '/course/app':
       return send('<!doctype html><title>App</title><div id="root"></div><script src="/app.js"></script>');
     case '/course/deep/1':
-      return send(page('Tief 1', `<p>Eins.</p>${a('/course/deep/2')}`));
+      return send(page('Tief 1', `<p>Eins.</p><h2>Gänge</h2><p>Ein kleiner Gang hilft am Berg.</p>${a('/course/deep/2')}`));
     case '/course/deep/2':
       return send(page('Tief 2', `<p>Zwei.</p>${a('/course/deep/3')}`));
+    case '/course/deep/3':
+      return send(page('Tief 3', '<p>Drei.</p>'));
     case '/site/':
       // Its menu is outside the content, and what is looked for comes last.
       return send(
@@ -145,45 +151,89 @@ try {
         return !!b;
       }, name),
     );
-  const status = (words, ms) => until(`the scan is "${words}"`, async () => (await text('#scan-status')).startsWith(words), ms);
+  const status = (words, ms) => until(`it says "${words}"`, async () => (await text('#work-status')).startsWith(words), ms);
+  const theWorker = () => browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().includes(id));
+  const inWorker = async (...args) => (await (await theWorker()).worker()).evaluate(...args);
+  const askFor = async (words) => {
+    await panel.$eval('#text', (el, words) => (el.value = words), words);
+    await panel.focus('#text');
+    await panel.keyboard.press('Enter');
+  };
+  const said = () => panel.$$eval('.said', (all) => all.map((p) => ({ text: p.textContent, isResult: p.classList.contains('said--result') })));
+  const results = async () => (await said()).filter((s) => s.isResult);
+  const result = (n, ms = 30_000) => until(`result ${n}`, async () => (await results()).length >= n && (await results()).at(-1).text, ms);
+  // The panel doesn't list what was left out, so this looks at what is kept.
+  const kept = () =>
+    panel.evaluate(
+      () =>
+        new Promise((done, failed) => {
+          const request = indexedDB.open('prep');
+          request.onerror = () => failed(request.error);
+          request.onsuccess = () => {
+            const all = request.result.transaction('items').objectStore('items').getAll();
+            all.onerror = () => failed(all.error);
+            all.onsuccess = () => {
+              request.result.close();
+              done(all.result.map((i) => ({ name: i.kind === 'page' ? i.title : i.name, kind: i.kind, place: i.place, status: i.status, out: i.out === true })));
+            };
+          };
+        }),
+    );
+  const documentText = async () => {
+    await panel.evaluate(() => document.querySelector('.item[data-made="true"] .item__name').click());
+    const found = await until('the document', () => panel.$eval('#dialog[open] pre.preview', (el) => el.textContent));
+    await press('Close');
+    return found;
+  };
   const items = () =>
     panel.$$eval('.item', (rows) =>
       rows.map((r) => ({
         name: r.querySelector('.item__name').textContent,
-        status: r.querySelector('.status').dataset.status,
+        status: r.dataset.status,
+        made: r.dataset.made === 'true',
+        selected: r.querySelector('input')?.checked ?? null,
         problem: r.querySelector('.item__problem')?.textContent ?? '',
       })),
     );
   const scanned = () => log.filter((l) => !l.byPage).map((l) => l.url);
 
+  // ---- what is asked starts a search, and nothing on a page can
+  // First its own look for Prep: otherwise either could be first.
+  await until('there is no Prep', async () => (await text('#setup')).includes('can’t find Prep'));
+  await standIn(await (await theWorker()).worker());
+  await inWorker(() => (globalThis.replies.plan = () => ({ do: 'talk', whole: true, find: '', wants: '', title: '', text: 'Gern.' })));
   log.length = 0;
-  await press('Scan website…');
-  await until('what it will cover', () => panel.$('#scan-path'));
-  check('it starts with the course’s folder', (await panel.$eval('#scan-path', (el) => el.value)) === '/course/');
-  const limits = await panel.evaluate(() => ['scan-depth', 'scan-pages'].map((i) => document.getElementById(i).value).join());
-  check('2 levels and 100 pages', limits === '2,100', limits);
-  await panel.screenshot({ path: path.join(pictures, 'scan-plan.png') });
-  await press('Start scan');
-  await sleep(500);
-  check('nothing starts without the confirmation', scanned().length === 0 && (await panel.$('#dialog[open]')) !== null, scanned());
-
-  await panel.evaluate(() => {
-    document.getElementById('scan-exclude').value = '/old/';
-    document.getElementById('scan-agree').click();
+  await press('Try again');
+  await askFor('Danke');
+  await until('the answer', async () => (await said()).at(-1)?.text === 'Gern.');
+  await sleep(1500);
+  check('talking searches nothing', scanned().length === 0, scanned());
+  check('what Claude says doesn’t look like a problem', (await panel.$$('.said--problem')).length === 0 && (await panel.$$('.said--assistant')).length === 1);
+  await inWorker(() => {
+    globalThis.replies.plan = (q) => ({
+      do: q.searched ? 'choose' : 'search', whole: false, find: '', wants: q.now, title: 'Velo', text: `Ich suche: ${q.now} <img src=x onerror="window.hacked=1">`,
+    });
   });
-  await press('Start scan');
+  await askFor('Alles zum Velo');
   await until('the first pages', () => scanned().includes('/course/chapter'));
+  const plan = await inWorker(() => globalThis.asked.at(-1));
+  const host = new URL(base).host;
+  check('the plan knows only the words and the site', JSON.stringify(plan) === JSON.stringify({ kind: 'plan', now: 'Alles zum Velo', before: ['Danke'], host, part: true, searched: false }), plan);
+  check('what is said is only text', (await panel.$('#said img')) === null && !(await panel.evaluate(() => window.hacked)));
+  await status('Searching localhost');
+  await panel.screenshot({ path: path.join(pictures, 'searching.png') });
 
-  // The browser stops the worker in the middle.
-  const worker = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().includes(id));
+  // ---- the browser stops the worker in the middle
+  const worker = await theWorker();
   await (await worker.worker()).close();
   await until('the worker has ended', () => !browser.targets().includes(worker));
   await sleep(300);
   const before = scanned().length;
-  await panel.reload();
-  await status('The browser stopped the scan');
+  // It can't say so: the panel has to notice, without being opened again.
+  await status('The browser stopped the search', 15_000);
   await sleep(2500);
-  check('a stopped scan never goes on by itself', scanned().length === before, scanned());
+  check('a stopped search never goes on by itself', scanned().length === before, scanned());
+  await standIn(await (await theWorker()).worker());
 
   // Meanwhile, the sign-in expires.
   signedIn = false;
@@ -191,11 +241,21 @@ try {
   await status('The site asks you to sign in');
   check('an expired sign-in pauses it, and its page isn’t opened', !log.some((l) => l.url.startsWith('/auth')), scanned());
   signedIn = true;
+  // Only what fits: a part of two pages, and one file.
+  await inWorker(() => {
+    globalThis.wanted = ['Rahmen', 'kleiner Gang'];
+    globalThis.replies.choose = (q) => ({ include: q.items.filter((i) => /^(Kapitel 1|Tief 1)$/.test(i.name) || i.name.startsWith('gears')).map((i) => i.n) });
+    globalThis.replies.pick = (q) => ({
+      keep: q.pages.flatMap((p) => p.passages.filter(([, text]) => globalThis.wanted.some((w) => text.includes(w))).map(([n]) => n)),
+      order: [...q.pages].reverse().map((p) => p.page),
+    });
+  });
   await press('Resume');
   await until('the busy page', () => scanned().includes('/course/busy'));
-  await status('Scanning');
-  await status('Done', 40_000);
-  await panel.screenshot({ path: path.join(pictures, 'scan-done.png'), fullPage: true });
+  await status('Waiting: the site asked for a pause');
+  const first = await result(1, 60_000);
+  await sleep(400);
+  await panel.screenshot({ path: path.join(pictures, 'result.png') });
 
   const mine = log.filter((l) => !l.byPage);
   const asked = mine.filter((l) => l.url === '/course/busy').map((l) => l.at);
@@ -204,98 +264,113 @@ try {
   // What was being opened when the worker was stopped can come again sooner.
   check('one at a time, about a second apart', gaps.filter((ms) => ms < 900).length <= 2, gaps);
   const opened = [...new Set(scanned())].sort();
-  const expected = ['/course/', '/course/app', '/course/away', '/course/busy', '/course/chapter', '/course/deep/1', '/course/deep/2', '/course/summary'];
-  check('exactly these pages were opened', opened.join() === expected.join(), opened);
+  const expected = ['/course/', '/course/app', '/course/away', '/course/busy', '/course/chapter', '/course/deep/1', '/course/deep/2', '/course/deep/3', '/course/old/x', '/course/summary'];
+  check('all pages are opened, also deep ones, and nothing else', opened.join() === expected.join(), opened);
   check('the other site was asked for nothing', foreign.length === 0, foreign);
-  check('only reading', log.every((l) => l.method === 'GET'));
-  const facts = await text('#scan-facts');
-  check('it says what was left out', facts.includes('deeper than the chosen depth') && facts.includes('might change something'), facts);
-  check('and which page needs a tab', facts.includes('1 page only shows its content in a tab'), facts);
+  check('only reading, and no file', log.every((l) => l.method === 'GET') && !scanned().some((u) => u.includes('.pdf')));
 
-  const found = await items();
-  const names = found.map((i) => i.name);
-  for (const name of ['Velokurs.md', 'Kapitel 1.md', 'Kapitel 2.md', 'Tief 1.md', 'Tief 2.md', 'gears.pdf']) {
-    check(`${name} is there once`, names.filter((n) => n === name).length === 1, names);
-  }
-  check('files are only listed', !scanned().some((u) => u.includes('.pdf')));
-  check('both redirects say why', found.filter((i) => /another place|might change/.test(i.problem)).length === 2, found);
-  check('nothing is selected by itself', (await text('#totals')).includes('Nothing selected'));
+  // ---- one document and one file, not all of it
+  const list = await items();
+  check('one document and one file, both chosen', list.length === 2 && list[0].made && list[0].name === 'Velo' && list[1].name === 'gears.pdf' && list.every((i) => i.selected), list);
+  check('it says what came of it', first.startsWith('I looked at 6 pages and 1 file. This is what you need: 1 document and 1 file. The text is from 2 pages, word for word: '), first);
+  const [after, words] = /: ([\d,]+) of their ([\d,]+) word/.exec(first).slice(1).map((n) => Number(n.replace(',', '')));
+  check('it is shorter, and the numbers make sense', after > 0 && after < words, first);
+  const text1 = await documentText();
+  check('it has the parts that fit, word for word, in the order to learn them',
+    text1 === `# Velo\n\n## Tief 1\n\nSource: <${base}/course/deep/1>\n\n#### Gänge\n\nEin kleiner Gang hilft am Berg.\n\n## Kapitel 1\n\nSource: <${base}/course/chapter>\n\nDas Velo hat zwei Räder und einen Rahmen.\n`, text1);
+  const questions = await inWorker(() => globalThis.asked);
+  const picks = questions.filter((q) => q.kind === 'pick');
+  check('what is on all pages was only asked about once', JSON.stringify(picks).split('erfundenen Velokurs').length === 2, picks);
+  check('no address was sent', !/https?:/.test(JSON.stringify(questions)), questions);
+  const places = async (place) => (await kept()).filter((i) => i.kind === 'page' && i.status !== 'unsupported' && i.place === place).map((i) => i.name).sort().join();
+  check('the rest is kept for the next wish', (await places('used')) === 'Kapitel 1,Tief 1' && (await places('found')) === 'Kapitel 2,Tief 2,Tief 3,Velokurs', await kept());
+  check('the panel has no lists of sources', (await panel.$('details')) === null && !/localhost|Left out|Pages in/.test(await text('#result')), await text('#result'));
+  check('it says what could not be read', first.includes('1 page could not be read'), first);
 
-  // Check for changes: one page is new, one changed (and the start page, which links to it).
-  chapter = 'Das Velo hat zwei Räder, einen Rahmen und eine Klingel.';
-  more = a('/course/new');
+  // ---- another wish needs no new search, and keeps what the user changed
+  await panel.evaluate(() => document.querySelector('button[aria-label="Remove gears.pdf"]').click());
+  const isOut = async () => (await kept()).some((i) => i.name === 'gears.pdf' && i.place === 'found' && i.out);
+  await until('the file is left out', isOut);
   log.length = 0;
-  await sleep(1500);
-  check('it only checks when asked', scanned().length === 0);
-  await press('Check for changes');
-  await status('Checking for changes');
-  await status('Done', 40_000);
-  const now = await items();
-  const is = (name) => now.filter((i) => i.name === name).map((i) => i.status).join();
-  check('a changed page is marked, and there once', is('Kapitel 1.md') === 'changed', now);
-  check('a new page is found', is('Neues Kapitel.md') === 'new', now);
-  check('the others are as before', is('Kapitel 2.md') === 'new' && is('gears.pdf') === 'new', now);
-  check('it says what it can’t notice', (await text('#scan-facts')).includes('can’t be checked'));
-
-  await press('Clear history');
-  await until('no history', async () => (await text('#history')).startsWith('0 entries'));
-  check('the history can be cleared', await panel.$eval('#scan', (el) => el.hidden));
-
-  // The whole site, looking for something.
-  await tab.goto(`${base}/site/`);
-  log.length = 0;
-  await press('Scan website…');
-  await until('the scan', () => panel.$('#scan-find'));
-  await panel.type('#scan-find', 'Lernziele Bremsen');
-  await panel.evaluate(() => document.getElementById('scan-whole').click());
-  const wide = await panel.evaluate(() => ['scan-depth', 'scan-pages'].map((i) => document.getElementById(i).value).join());
-  check('a whole site has higher limits', wide === '5,300', wide);
-  await panel.screenshot({ path: path.join(pictures, 'scan-site.png'), fullPage: true });
-  await press('Start scan');
-  await until('its last page', () => scanned().includes('/far/away'), 30_000);
-  await status('Done', 20_000);
-  check('what fits is opened first', scanned().indexOf('/site/goals') === 1, scanned());
-  check('its menus and other folders are followed', ['/site/menu', '/far/away'].every((u) => scanned().includes(u)), scanned());
-  check('media and what is embedded are never opened', !scanned().some((u) => /img|media|embedded|logout|\.pdf/.test(u)), scanned());
-  const fitting = await items();
-  check('only what fits is shown', fitting.some((i) => i.name === 'Bremsen_Lernziele.pdf') && !fitting.some((i) => i.name === 'Weit weg.md'), fitting);
-  await panel.screenshot({ path: path.join(pictures, 'scan-found.png'), fullPage: true });
-  await panel.evaluate(() => document.getElementById('matches').click());
-  const everything = await until('everything', async () => {
-    const all = await items();
-    return all.some((i) => i.name === 'Weit weg.md') && all;
+  await inWorker(() => (globalThis.wanted = ['kleiner Gang']));
+  await askFor('Nur die Gänge');
+  const second = await result(2);
+  const last = await inWorker(() => globalThis.asked.filter((q) => q.kind === 'plan').at(-1));
+  const seen = await panel.evaluate(() => {
+    const at = (el) => el.getBoundingClientRect();
+    const main = at(document.querySelector('main'));
+    return at(document.querySelector('#said').lastElementChild).top >= main.top && at(document.querySelector('.item[data-made="true"]')).bottom <= main.bottom;
   });
-  check('a picture is found, the icon is not', (await panel.evaluate(() => document.body.textContent.includes('Bremsen von vorne'))) && !everything.some((i) => i.name.includes('icon')), everything);
-  check('a video is listed', everything.some((i) => i.name.includes('ride')), everything);
+  check('what came of it is in view, with its document', seen);
+  check('it knows what was searched and said before', last.searched === true && last.before.join() === 'Danke,Alles zum Velo', last);
+  check('nothing is opened again', scanned().length === 0, scanned());
+  check('there is still one document', (await items()).filter((i) => i.made).length === 1 && second.includes('1 document.'), [second, await items()]);
+  const text2 = await documentText();
+  check('now it has only that', text2.includes('kleiner Gang') && !text2.includes('Rahmen'), text2);
+  check('what was taken out stays out', (await isOut()) && !(await items()).some((i) => i.name === 'gears.pdf'), await items());
 
-  // Open tabs, with the files they link to, then a scan from both.
-  const second = await browser.newPage();
-  await second.goto(`${base}/two/`);
-  await panel.bringToFront();
-  const choose = async (how) => {
-    await press('Open tabs…');
-    await until('the tabs', () => panel.$('input[name="tabs-how"]'));
-    await panel.evaluate((how) => {
-      for (const row of document.querySelectorAll('#dialog .tabs input')) if (row.closest('li').textContent.includes('localhost')) row.click();
-      document.querySelector(`input[name="tabs-how"][value="${how}"]`).click();
-    }, how);
-    if (how === 'files') await panel.screenshot({ path: path.join(pictures, 'tabs.png'), fullPage: true });
-    await press('Continue');
-  };
+  // ---- when Claude can't go on, nothing is lost
+  await inWorker(() => {
+    globalThis.replies.pick = () => ((globalThis.code = 'claude_limit'), null);
+  });
+  await askFor('Doch alles');
+  await until('the limit', async () => (await said()).at(-1)?.text.includes('limit is used up'));
+  check('what was there is as it was', (await documentText()) === text2);
+  await panel.screenshot({ path: path.join(pictures, 'go-on.png') });
+  await inWorker(() => {
+    globalThis.code = null;
+    globalThis.replies.pick = (q) => ({ keep: q.pages.flatMap((p) => p.passages.map(([n]) => n)), order: [] });
+  });
+  await press('Go on');
+  await result(3);
+  check('going on opens nothing again', scanned().length === 0 && (await documentText()).includes('Rahmen'), scanned());
+
+  // Stopped, and an answer that makes no sense.
+  await inWorker(() => (globalThis.replies.pick = () => null));
+  await askFor('Etwas anderes');
+  await status('Picking');
+  await panel.click('#ask-button');
+  await until('stopped', async () => (await said()).at(-1)?.text.startsWith('Stopped'));
+  check('stopping also stops Prep, and changes nothing', (await inWorker(() => globalThis.stopped)) === 1 && (await documentText()).includes('Rahmen'));
+  await inWorker(() => (globalThis.replies.pick = () => ({ keep: [99999], order: [] })));
+  await press('Go on');
+  await until('the refusal', async () => (await said()).at(-1)?.text.includes('did not understand'));
+  check('an answer with a number that isn’t there changes nothing', (await documentText()).includes('Rahmen'));
+
+  // ---- the whole website, ended early
+  await tab.goto(`${base}/site/`);
+  await inWorker(() => {
+    globalThis.replies = {
+      plan: (q) => ({ do: 'search', whole: true, find: 'Lernziele Bremsen', wants: q.now, title: 'Bremsen', text: 'Ich suche überall.' }),
+      choose: (q) => ({ include: q.items.filter((i) => i.name === 'Lernziele Bremsen').map((i) => i.n) }),
+      pick: (q) => ({ keep: q.pages.flatMap((p) => p.passages.map(([n]) => n)), order: [] }),
+    };
+  });
   log.length = 0;
-  await choose('files');
-  await until('the second tab’s file', async () => (await items()).some((i) => i.name === 'second.pdf'));
-  check('the tabs’ files are only listed', scanned().length === 0, scanned());
-  await choose('scan');
-  await until('the scan of the tabs', () => panel.$('#scan-find'));
-  await press('Start scan');
-  await until('both were begun', () => ['/site/', '/two/'].every((u) => scanned().includes(u)), 30_000);
-  await status('Done', 30_000);
-  check('each stays in its own part', !scanned().includes('/far/away'), scanned());
+  await askFor('Die Lernziele, auf der ganzen Website');
+  await until('what fits best', () => scanned().includes('/site/goals'), 30_000);
+  check('what fits is opened first', scanned().indexOf('/site/goals') === 1, scanned());
+  await until('it is kept', async () => / [2-9] pages read/.test(await text('#work-facts')));
+  await press('Use what was found');
+  await result(4);
+  check('ended early, what was found is used', (await documentText()).includes('Du kannst Bremsen einstellen.') && !scanned().includes('/far/away'), scanned());
+  log.length = 0;
+  await askFor('Such nochmals überall');
+  await until('its last page', () => scanned().includes('/far/away'), 30_000);
+  const end = await result(5);
+  check('its menus and other folders are followed', ['/site/menu', '/site/goals', '/far/away'].every((u) => scanned().includes(u)), scanned());
+  check('media and what is embedded are never opened', !scanned().some((u) => /img|media|embedded|logout|\.pdf/.test(u)), scanned());
+  check('no file is taken that doesn’t fit', end.includes('1 document.') && (await items()).every((i) => i.made), [end, await items()]);
+  const wide = await panel.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  check('nothing is too wide at 360 px', wide <= 0, wide);
+  await panel.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+  await sleep(500);
+  await panel.screenshot({ path: path.join(pictures, 'result-dark.png') });
+
   check('no errors in the panel', problems.length === 0, problems);
 } catch (err) {
   failed = err;
-  for (const at of ['#message', '#scan-status', '#scan-facts']) console.log(at, await panel?.$eval(at, (el) => el.textContent).catch(() => '?'));
+  for (const at of ['#message', '#work-status', '#work-facts', '#said', '#list']) console.log(at, await panel?.$eval(at, (el) => el.textContent).catch(() => '?'));
   console.log('log:', log.map((l) => l.url).join(' '));
   await panel?.screenshot({ path: path.join(pictures, 'scan-failed.png'), fullPage: true }).catch(() => {});
 } finally {

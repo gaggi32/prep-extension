@@ -138,6 +138,50 @@ describe('a course scan', () => {
     expect(scan).toMatchObject({ state: 'done', skipped: { failed: 1 } });
   });
 
+  it('leaves out a page that takes too long, and pauses after three in a row', async () => {
+    const slow = () => new FetchError('slow');
+    site = { '/course/': links('/course/a', '/course/b', '/course/c'), '/course/a': slow, '/course/b': '', '/course/c': slow };
+    expect(await runScan(scanOf(), deps, never())).toMatchObject({ state: 'done', opened: 4, skipped: { failed: 2 } });
+    expect(failed).toEqual(['/course/a slow', '/course/c slow']);
+
+    site['/course/b'] = slow;
+    const scan = await runScan(scanOf(), deps, never());
+    expect(scan).toMatchObject({ state: 'paused', problem: 'slow', opened: 3 });
+    // The last one is opened again.
+    expect(scan.queue.map((q) => new URL(q.url).pathname)).toEqual(['/course/c']);
+  });
+
+  it('loses no other page when one can’t be read', async () => {
+    site = { '/course/': links('/course/a', '/course/b'), '/course/a': '', '/course/b': '' };
+    const parse: Deps['parse'] = (got, whole) =>
+      got.url.pathname === '/course/a' ? Promise.reject(new FetchError('slow')) : deps.parse(got, whole);
+    const scan = await runScan(scanOf(), { ...deps, parse }, never());
+    expect(log).toEqual(['/course/', '/course/a', '/course/b']);
+    expect(scan).toMatchObject({ state: 'done', opened: 3, skipped: { failed: 1 } });
+  });
+
+  it('says until when the site asked to wait, and only then', async () => {
+    let busy = 1;
+    site['/course/'] = () => (busy-- > 0 ? new FetchError('too_many', 30_000) : '');
+    const before = Date.now();
+    const scan = await runScan(scanOf(), deps, never());
+    const waited = saved.filter((s) => s.until !== undefined);
+    expect(waited).toHaveLength(1);
+    expect(waited[0]!.until).toBeGreaterThanOrEqual(before + 30_000);
+    expect(scan.until).toBeUndefined();
+    expect(restored(waited[0]!)).toMatchObject({ state: 'interrupted' });
+    expect(restored(waited[0]!).until).toBeUndefined();
+
+    busy = 1;
+    const pause = new AbortController();
+    const wait: Deps['wait'] = async () => {
+      pause.abort('pause');
+      throw new Error();
+    };
+    const paused = await runScan(scanOf(), { ...deps, wait }, pause.signal);
+    expect([paused.state, paused.until]).toEqual(['paused', undefined]);
+  });
+
   it('can be paused and stopped, and goes on where it was', async () => {
     site = { '/course/': links('/course/a', '/course/b'), '/course/a': '', '/course/b': '' };
     const pause = new AbortController();

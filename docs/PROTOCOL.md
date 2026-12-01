@@ -28,6 +28,9 @@ Answers have the same `v` and `id`, and either `"ok": true` with fields, or `"ok
 | `commit` | `transfer` | `item`, `duplicate` |
 | `cancel` | `transfer` | |
 | `show` | | |
+| `ask` (feature `find`) | `question` | `ask` (UUID) |
+| `answer` | `ask` | `reply`, or `null` while Claude is still choosing |
+| `stopAsk` | `ask` | |
 
 - `start: true` lets the helper start Prep. Only a `hello` can do that.
 - `pairing` is a secret of 64 hex digits. Prep keeps only its hash. Without one it knows,
@@ -36,6 +39,28 @@ Answers have the same `v` and `id`, and either `"ok": true` with fields, or `"ok
   once) and `sources` (files per pack).
 - `installed` is the version in Prep's folder for direct installs, or `null`.
 - `test: true` marks the setup's test file. It is checked as any other, but never listed.
+
+## Asking
+
+`question` is one of these, and `reply` has the same `kind`:
+
+| `kind` | `question` | `reply` |
+|---|---|---|
+| `plan` | `now`, `before` (the user's messages), `host`, `part`, `searched` | `do` (`search`, `choose` or `talk`), `whole`, `find`, `wants`, `title`, `text` |
+| `choose` | `wants`, `items` `[{n, name, kind, section, note}]` | `include` `[n]` |
+| `pick` | `wants`, `pages` `[{page, title, passages: [[n, text]]}]` | `keep` `[n]`, `order` `[page]` |
+
+`plan` has nothing of a website but its host, so no page can make a search start. Its reply is
+Claude's own text, shown as plain text: the one text of the other side that is. The others only
+have numbers from their question. A number is used once. Prep writes the prompt; the extension
+can't send one. Both sides check each reply.
+
+Prep's limits in bytes: 4000 for `now`, `wants` and each of 20 in `before`, 2000 for the other
+fields, 1500 items, 500 pages, 10,000 passages, 600,000 in all.
+
+One question is answered at a time (`busy`). Only the browser that asked gets the answer, as
+often as it wants until the next question. When nobody has asked for the answer for 30 seconds,
+Prep stops Claude.
 
 ## Transfers
 
@@ -53,7 +78,7 @@ Answers have the same `v` and `id`, and either `"ok": true` with fields, or `"ok
 `bad_message`, `too_large`, `unsupported_version`, `update_prep`, `update_extension`,
 `wrong_origin`, `not_paired`, `denied`, `busy`, `prep_unavailable`, `timeout`,
 `unsupported_type`, `type_mismatch`, `bad_offset`, `bad_hash`, `store_full`, `disk_full`,
-`cancelled`, `internal`.
+`cancelled`, `internal`, and for `answer` also `claude_setup`, `claude_limit`, `claude_failed`.
 
 ## Versions
 

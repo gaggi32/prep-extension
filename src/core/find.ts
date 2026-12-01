@@ -26,9 +26,6 @@ const KIND_OF: Record<string, string> = {
   mp3: 'audio', m4a: 'audio', wav: 'audio',
 };
 
-/** At least this much of what was described has to be there. */
-export const MATCH = 0.5;
-
 export function words(text: string): string[] {
   return text
     .normalize('NFKD')

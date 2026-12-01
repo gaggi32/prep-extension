@@ -2,10 +2,10 @@
 // any time, so everything that matters is in IndexedDB (db.ts).
 
 import type { read, ReadResult } from '../content/read';
+import type { Question } from '../core/ask';
 import { FetchError, getFile } from '../core/fetch';
 import {
   endingOf,
-  FETCH_MESSAGES,
   looksLikeFile,
   nameFromUrl,
   newItem,
@@ -15,9 +15,11 @@ import {
 } from '../core/items';
 import { combine } from '../core/markdown';
 import { MESSAGES, PrepError, sendFile } from '../core/protocol';
-import { cleanUrl, isRisky, pastedLinks, webUrl } from '../core/urls';
-import { isPanel, readRequest, type Answer, type Plan, type Preview, type Request, type Sending, type State } from '../messages';
+import { cleanUrl, isRisky, pageKey, webUrl } from '../core/urls';
+import { isPanel, readRequest, type Answer, type Preview, type Request, type Sending, type State } from '../messages';
 import { Told } from '../core/told';
+import { begin, parse, wait } from './browser';
+import { Chat } from './chat';
 import * as db from './db';
 import { deps } from './net';
 import * as prep from './prep';
@@ -37,11 +39,8 @@ async function state(): Promise<State> {
   const at = performance.timeOrigin + performance.now();
   const items = await db.listItems();
   const now = sending && { now: sending.now, all: sending.all, done: sending.done };
-  return { at, items, prep: prep.prepState(), sending: now, scan: await scans.state(), history: await db.countHistory() };
+  return { at, items, prep: prep.prepState(), sending: now, scan: scans.state(), chat: chat.state };
 }
-
-/** The tab a part is being picked in. */
-let picking: number | null = null;
 
 /** The panel reads the state again. No panel is no error. */
 function changed() {
@@ -49,30 +48,78 @@ function changed() {
 }
 prep.onPrepChange(changed);
 
-const scans = new Scans({ types, maxFile, changed, fromLink });
+/** Between two looks for the answer. They also keep the worker running. */
+const LOOK_MS = 700;
+
+async function askClaude(question: Question, signal: AbortSignal): Promise<unknown> {
+  const { connection, hello } = await prep.connectPaired();
+  if (!hello.features.includes('find')) throw new Told('This needs a newer Prep. Update it first: Settings → System.');
+  const { ask } = await connection.ask('ask', { question });
+  if (typeof ask !== 'string') throw new PrepError('bad_message');
+  for (;;) {
+    if (signal.aborted) {
+      await connection.ask('stopAsk', { ask }).catch(() => {});
+      throw new PrepError('cancelled');
+    }
+    await new Promise((done) => setTimeout(done, LOOK_MS));
+    const { reply } = await connection.ask('answer', { ask });
+    if (reply !== null && reply !== undefined && !signal.aborted) return reply;
+  }
+}
+
+const scans: Scans = new Scans({
+  net: deps,
+  parse,
+  wait,
+  begin,
+  noAccess: 'The extension has no access to this site. Allow all websites above, then try again.',
+  types,
+  maxFile,
+  changed,
+  fromLink,
+  done: (id) => chat.searchDone(id),
+});
+const chat: Chat = new Chat({
+  claude: askClaude,
+  failed: (err) => {
+    if (err instanceof PrepError && err.code === 'not_paired') prep.notPaired();
+  },
+  noPlace: 'Open the website in a tab first, then ask again.',
+  missed: () => scans.missed,
+  covers: (start) => scans.covers(start),
+  isSearching: () => scans.isRunning,
+  search: (start, whole, find, before) => scans.start(start, whole, find, before),
+  changed,
+});
 
 // ---- collecting ----------------------------------------------------------------
 
-async function readTab(tabId: number, how: Parameters<typeof read>[0]): Promise<ReadResult> {
+async function readTab(tabId: number): Promise<ReadResult> {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
     const [done] = await chrome.scripting.executeScript({
       target: { tabId },
-      func: (how) => (globalThis as unknown as { prepRead: typeof read }).prepRead(how),
-      args: [how],
+      func: () => (globalThis as unknown as { prepRead: typeof read }).prepRead(),
     });
     if (done?.result) return done.result as ReadResult;
   } catch {
     // Without access, or a page no extension may read.
   }
-  throw new Told('The extension can’t read this page yet. Click the Prep icon in the browser’s toolbar on it, then try again. It can’t read the browser’s own pages.');
+  throw new Told('The extension can’t read this page. Open a website: it can’t read the browser’s own pages.');
 }
 
-function fromText(result: ReadResult, title = result.title): db.Found {
+function fromText(result: ReadResult, selected: boolean): db.Found {
+  const { title } = result;
   // One line for where it is from, then the text.
-  const data = new Blob([combine([{ title, url: cleanUrl(result.url), text: result.text ?? '' }])], { type: 'text/markdown' });
-  return { item: newItem({ kind: 'page', group: result.title, title, url: result.url, type: 'md', selected: true }), data };
+  const data = new Blob([combine([{ title, url: cleanUrl(result.url), text: result.text }])], { type: 'text/markdown' });
+  return { item: newItem({ kind: 'page', group: title, title, url: result.url, type: 'md', selected }), data };
 }
+
+const filesOf = (result: ReadResult) =>
+  result.links.flatMap(({ url, label, section }) => {
+    const at = webUrl(url);
+    return at && looksLikeFile(at, types()) ? [fromLink(at, label, section || result.title)] : [];
+  });
 
 function fromLink(url: URL, label: string, group: string): db.Found {
   const ending = endingOf(url);
@@ -87,125 +134,55 @@ function fromLink(url: URL, label: string, group: string): db.Found {
   return { item: problem ? { ...item, status: 'unsupported', problem } : item };
 }
 
-async function add(found: db.Found[]): Promise<string> {
-  // The same address again adds nothing.
-  const known = new Set((await db.listItems()).filter((i) => i.kind === 'file' || i.kind === 'image').map((i) => i.url));
-  const fresh = found.filter(({ item }) => (item.kind !== 'file' && item.kind !== 'image') || !known.has(item.url));
-  await db.addItems(fresh);
-  const skipped = found.length - fresh.length;
-  return `${fresh.length === 1 ? '1 item' : `${fresh.length} items`} added${skipped ? `, ${skipped} already in the list` : ''}.`;
-}
-
-async function screenshot(tabId: number, windowId: number): Promise<string> {
-  const tab = await chrome.tabs.get(tabId);
-  let url: string;
-  try {
-    // What is seen must be the tab that was meant.
-    if (!tab.active || tab.windowId !== windowId) throw new Error();
-    url = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
-  } catch {
-    throw new Told('The extension can’t take a picture of this page yet. Click the Prep icon in the browser’s toolbar on it, then try again.');
-  }
-  const data = await (await fetch(url)).blob();
-  const title = tab.title ?? 'Page';
-  const item = newItem({ kind: 'screenshot', group: title, title: `Screenshot of ${title}`, url: tab.url ?? '', type: 'png', selected: true });
-  return add([{ item, data }]);
-}
-
-async function collectPage({ how, tabId, windowId }: Extract<Request, { type: 'collectPage' }>): Promise<string> {
-  if (how === 'screenshot') return screenshot(tabId, windowId);
-  if (how === 'pick') picking = tabId;
-  const result = await readTab(tabId, how).finally(() => {
-    if (how === 'pick') picking = null;
-  });
-  if (result.nothing) {
-    throw new Told(
-      how === 'selection' ? 'No text is selected on the page.' : how === 'pick' ? 'Nothing was picked.' : 'This page has no readable text. A screenshot may work.',
+/** The pages, chosen, and the files they link to, which are not. */
+async function addTabs(tabIds: number[]): Promise<string> {
+  const results: ReadResult[] = [];
+  let last: unknown = null;
+  for (const tabId of tabIds) {
+    await readTab(tabId).then(
+      (result) => results.push(result),
+      (err: unknown) => (last = err),
     );
   }
-  if (how === 'images') {
-    const found = (result.images ?? []).flatMap(({ url, label }) => {
-      const at = webUrl(url);
-      if (!at) return [];
-      const ending = endingOf(at);
-      const title = label || nameFromUrl(at) || 'Picture';
-      // Without a known ending, its answer says what it is.
-      const type = ['png', 'jpg', 'jpeg'].includes(ending) ? ending : '';
-      return [{ item: newItem({ kind: 'image', group: result.title, title, url: at.href, type }) }];
-    });
-    if (found.length === 0) throw new Told('No pictures were found on this page.');
-    return add(found);
-  }
-  if (how === 'files') {
-    const found = (result.links ?? []).flatMap(({ url, label, section }) => {
-      const at = webUrl(url);
-      return at && looksLikeFile(at, types()) ? [fromLink(at, label, section || result.title)] : [];
-    });
-    if (found.length === 0) {
-      throw new Told('No links to files were found on this page. Some sites don’t show in a link that it is a file: paste such a link instead.');
-    }
-    return add(found);
-  }
-  const extra = how === 'selection' ? ' (selection)' : how === 'pick' ? ' (part)' : '';
-  return add([fromText(result, `${result.title}${extra}`)]);
+  if (results.length === 0) throw last ?? new Told('There is no page to add.');
+  const listed = await db.listItems();
+  const keyOf = (url: string) => pageKey(new URL(url));
+  const isWeb = (i: Item) => webUrl(i.url) !== null;
+  // A page as it is now replaces how it was, unless that is in Prep already.
+  const pages = results.filter((r) => r.text).map((r) => fromText(r, true));
+  const anew = new Set(pages.map(({ item }) => keyOf(item.url)));
+  const old = listed.filter((i) => i.kind === 'page' && !i.made && !i.search && i.status !== 'sent' && isWeb(i) && anew.has(keyOf(i.url)));
+  // What a search left out can still be added here.
+  const seen = new Set(listed.filter((i) => i.kind !== 'page' && !i.place && isWeb(i)).map((i) => keyOf(i.url)));
+  const files = results.flatMap(filesOf).filter(({ item }) => {
+    const key = keyOf(item.url);
+    return !seen.has(key) && seen.add(key);
+  });
+  if (pages.length + files.length === 0) throw new Told('Nothing new to read or download was found there.');
+  await db.removeItems(old.map((i) => i.id));
+  await db.addItems([...pages, ...files]);
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const unread = tabIds.length - results.length;
+  // These aren't listed, so it has to be said.
+  const unusable = files.filter(({ item }) => item.status === 'unsupported').length;
+  const usable = files.length - unusable;
+  return [
+    `${count(pages.length, 'page')} added${usable ? `, and ${count(usable, 'linked file')} to choose from` : ''}.`,
+    unusable ? `${count(unusable, 'linked file')} can’t be used.` : '',
+    unread ? `${count(unread, 'tab')} could not be read.` : '',
+  ].filter(Boolean).join(' ');
 }
 
-/** Esc was pressed in the panel, or its button: the page doesn't hear those. */
-async function stopPick() {
-  if (picking === null) return;
-  await chrome.scripting
-    .executeScript({
-      target: { tabId: picking },
-      func: () => (globalThis as { prepStopPick?: () => void }).prepStopPick?.(),
-    })
-    .catch(() => {});
-}
-
-async function collectTabs(tabIds: number[], files: boolean): Promise<string> {
-  const found: db.Found[] = [];
-  let unread = 0;
-  for (const tabId of tabIds) {
-    const result = await readTab(tabId, 'page').catch(() => null);
-    if (result?.text) found.push(fromText(result));
-    else if (!result) unread++;
-    if (!result || !files) continue;
-    const { links = [], title } = await readTab(tabId, 'files').catch(() => ({ links: [], title: '' }));
-    for (const { url, label, section } of links) {
-      const at = webUrl(url);
-      if (at && looksLikeFile(at, types())) found.push(fromLink(at, label, section || title));
-    }
-  }
-  if (found.length === 0) throw new Told('None of these tabs could be read.');
-  const text = await add(found);
-  return unread ? `${text} ${unread} could not be read.` : text;
-}
-
-async function collectLinks(text: string): Promise<string> {
-  const { urls, wrong, cut } = pastedLinks(text);
-  if (urls.length === 0) throw new Told('There is no web address in this text. They start with https:// or http://.');
-  const added = await add(urls.map((url) => fromLink(url, '', 'Pasted links')));
-  return [added, wrong ? `${wrong} without a web address.` : '', cut ? 'Only the first 200 were added.' : ''].filter(Boolean).join(' ');
-}
-
-async function combineItems(ids: string[], title: string): Promise<string> {
-  const items = (await db.listItems()).filter((i) => ids.includes(i.id) && i.kind === 'page' && i.type === 'md' && i.stored);
-  if (items.length < 2) throw new Told('Select at least two pages that weren’t sent yet.');
-  const parts: string[] = [];
-  for (const item of items) {
-    const data = await db.getBlob(item.id);
-    if (!data) throw new Told(FETCH_MESSAGES.lost);
-    parts.push((await data.text()).trim());
-  }
-  const name = title.trim() || items[0]!.group;
-  // Each has its own title and link already.
-  const heading = `# ${name.replace(/[\\`*_[\]<>|$#\r\n]/g, ' ').trim()}\n\n${parts.length} pages`;
-  const data = new Blob([`${[heading, ...parts].join('\n\n---\n\n')}\n`], { type: 'text/markdown' });
-  if (data.size > maxFile()) throw new Told('Together they are too large for Prep. Combine fewer.');
-  const item = newItem({ kind: 'page', group: 'Combined pages', title: name, url: items[0]!.url, type: 'md', selected: true });
-  await db.addItems([{ item, data }]);
-  // They stay in the list, but aren't sent twice.
-  await db.changeItems(items.map((i) => i.id), { selected: false });
-  return `${parts.length} pages combined into ${item.name}.`;
+/** What a search found is only left out, and no later choice brings it back. */
+async function remove(ids: string[]) {
+  const items = (await db.listItems()).filter((i) => ids.includes(i.id));
+  const isFound = (i: Item) => i.search !== undefined && i.status !== 'sent';
+  await db.changeItems(items.filter(isFound).map((i) => i.id), { place: 'found', out: true, selected: false });
+  await db.removeItems(items.filter((i) => !isFound(i)).map((i) => i.id));
+  // Without its document, a page is in none.
+  if (!items.some((i) => i.made)) return;
+  const all = await db.listItems();
+  if (!all.some((i) => i.made)) await db.changeItems(all.filter((i) => i.place === 'used').map((i) => i.id), { place: 'found' });
 }
 
 // ---- getting and sending -----------------------------------------------------------
@@ -226,9 +203,8 @@ async function contentOf(id: string, signal?: AbortSignal): Promise<{ item: Item
     allowed: (to) => to.origin === url.origin,
     ...(signal ? { signal } : {}),
   });
-  // A name the user gave stays, with the right ending.
-  const renamed = item.name !== newItem({ ...item, name: nameFromUrl(url) || item.title }).name;
-  const name = safeName(renamed || item.kind === 'image' ? item.name.replace(/\.[a-z0-9]{1,5}$/i, '') : got.name, got.type);
+  // A picture's description says more than its file's name.
+  const name = safeName(item.kind === 'image' ? item.name.replace(/\.[a-z0-9]{1,5}$/i, '') : got.name, got.type);
   const changes = { name, type: got.type, size: got.data.size, stored: true };
   await db.changeItems([id], changes, got.data);
   return { item: { ...item, ...changes }, data: got.data };
@@ -297,39 +273,6 @@ async function send(ids: string[]): Promise<string> {
   }
 }
 
-/** Once a download is on the disk: the browser answers when it only begins. */
-async function saved(id: number): Promise<void> {
-  // Asked again and again, so that no event is missed. Each call keeps the worker running.
-  for (let tries = 0; tries < 600; tries++) {
-    const [found] = await chrome.downloads.search({ id });
-    if (found?.state === 'complete') return;
-    if (!found || found.state === 'interrupted') throw new FetchError('not_saved');
-    await new Promise((done) => setTimeout(done, 200));
-  }
-  throw new FetchError('not_saved');
-}
-
-/** Into the Downloads folder, for when Prep isn't connected. */
-async function save(ids: string[]): Promise<string> {
-  if (!chrome.downloads) throw new Told('Allow downloads first.');
-  const wanted = (await db.listItems()).filter((i) => ids.includes(i.id) && i.status !== 'unsupported' && i.status !== 'sent');
-  let done = 0;
-  for (const { id } of wanted) {
-    try {
-      const { item, data } = await contentOf(id);
-      // A worker has no URL.createObjectURL.
-      const url = `data:application/octet-stream;base64,${toBase64(new Uint8Array(await data.arrayBuffer()))}`;
-      await saved(await chrome.downloads.download({ url, filename: `Prep/${item.name}`, conflictAction: 'uniquify', saveAs: false }));
-      done++;
-    } catch (err) {
-      await db.changeItems([id], { status: 'failed', problem: err instanceof FetchError ? err.problem : 'not_saved' });
-    }
-    changed();
-  }
-  const failed = wanted.length - done;
-  return `${done} saved to Downloads/Prep${failed ? `, ${failed} failed` : ''}. Drop them on New pack in Prep.`;
-}
-
 function toBase64(bytes: Uint8Array): string {
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 0x8000) parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
@@ -355,7 +298,7 @@ async function preview(id: string): Promise<Preview> {
 
 // ---- what the panel asks ---------------------------------------------------------------
 
-async function handle(request: Request): Promise<{ text?: string; preview?: Preview; plan?: Plan }> {
+async function handle(request: Request): Promise<{ text?: string; preview?: Preview }> {
   switch (request.type) {
     case 'state':
       return {};
@@ -370,33 +313,19 @@ async function handle(request: Request): Promise<{ text?: string; preview?: Prev
       await prep.test();
       return { text: 'The connection works: the test file arrived.' };
     case 'reload':
-      if (sending || scans.isRunning) throw new Told('Wait until the scan and everything being sent are done.');
+      if (sending || scans.isRunning) throw new Told('Wait until the search and everything being sent are done.');
       // After the answer.
       setTimeout(() => chrome.runtime.reload(), 300);
       return { text: 'Reloading. Click the Prep icon to open this panel again.' };
-    case 'collectPage':
-      return { text: await collectPage(request) };
-    case 'stopPick':
-      await stopPick();
-      return {};
-    case 'collectTabs':
-      return { text: await collectTabs(request.tabIds, request.files) };
-    case 'collectLinks':
-      return { text: await collectLinks(request.text) };
+    case 'addTabs':
+      return { text: await addTabs(request.tabIds) };
     case 'select':
       await db.changeItems(request.ids, { selected: request.selected });
       return {};
-    case 'rename': {
-      const item = await db.getItem(request.id);
-      if (item && item.status !== 'sent') await db.changeItems([item.id], { name: safeName(request.name, item.type) });
-      return {};
-    }
     case 'remove':
       if (sending) throw new Told('Wait until everything is sent, or cancel it.');
-      await db.removeItems(request.ids);
+      await remove(request.ids);
       return {};
-    case 'combine':
-      return { text: await combineItems(request.ids, request.title) };
     case 'preview':
       return { preview: await preview(request.id) };
     case 'send':
@@ -404,27 +333,32 @@ async function handle(request: Request): Promise<{ text?: string; preview?: Prev
     case 'cancelSending':
       sending?.stop.abort();
       return {};
-    case 'save':
-      return { text: await save(request.ids) };
-    case 'scanPlan': {
-      const { url, links } = await readTab(request.tabId, 'files');
-      return { plan: scans.plan(url, links ?? []) };
-    }
-    case 'scanStart':
-      return { text: await scans.start(request) };
     case 'scanResume':
-      return { text: await scans.resume() };
-    case 'scanCheck':
-      return { text: await scans.check() };
+      await scans.resume();
+      return {};
     case 'scanPause':
       scans.halt('pause');
       return {};
     case 'scanStop':
       await scans.stop();
       return {};
-    case 'clearHistory':
+    case 'ask': {
+      const tab = request.tabId === null ? null : await chrome.tabs.get(request.tabId).catch(() => null);
+      await chat.ask(request.text, scans.place(tab?.url ?? ''));
+      return {};
+    }
+    case 'goOn':
+      await chat.goOn();
+      return {};
+    case 'stopAsk':
+      chat.stop();
+      return {};
+    case 'clear':
+      if (sending) throw new Told('Wait until everything is sent, or cancel it.');
       await scans.clear();
-      return { text: 'The scan history was deleted.' };
+      await chat.clear();
+      await db.removeItems((await db.listItems()).map((i) => i.id));
+      return { text: 'Everything here was removed. What is in Prep stays there.' };
     case 'showInPrep': {
       const { connection } = await prep.connectPaired();
       await connection.ask('show');
@@ -444,7 +378,7 @@ async function answer(request: Request): Promise<Answer> {
   }
 }
 
-const restored = Promise.all([prep.restore(), scans.restore()]).catch(() => {});
+const restored = Promise.all([prep.restore(), scans.restore(), chat.restore()]).catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!isPanel(sender, chrome.runtime.id, chrome.runtime.getURL('panel.html'))) return false;

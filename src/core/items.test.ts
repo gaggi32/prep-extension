@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  duplicates,
-  grouped,
-  looksLikeFile,
-  nameFromHeader,
-  nameFromUrl,
-  newItem,
-  placeOf,
-  safeName,
-  totals,
-  typeOf,
-  type Filter,
-} from './items';
+import { looksLikeFile, nameFromHeader, nameFromUrl, newItem, placeOf, safeName, totals, typeOf } from './items';
 
 const TYPES = ['pdf', 'png', 'jpg', 'md', 'txt', 'docx'];
 const item = (name: string, fields = {}) =>
@@ -59,27 +47,6 @@ describe('the list', () => {
     item('a.md', { kind: 'page', status: 'sent' }),
     item('b2.pdf', { group: 'Week 1' }),
   ];
-  const all: Filter = { search: '', kind: 'all', status: 'all', sort: 'found' };
-  const names = (filter: Partial<Filter>) =>
-    grouped(items, { ...all, ...filter }).map(([group, list]) => [group, ...list.map((i) => i.name)]);
-
-  it('is grouped, filtered, searched and sorted', () => {
-    expect(names({})).toEqual([['Week 1', 'b10.pdf', 'a.md', 'b2.pdf'], ['Week 2', 'b2.pdf']]);
-    expect(names({ sort: 'name' })[0]).toEqual(['Week 1', 'a.md', 'b2.pdf', 'b10.pdf']);
-    expect(names({ sort: 'size' })[0]![1]).toBe('b10.pdf');
-    expect(names({ kind: 'page' })).toEqual([['Week 1', 'a.md']]);
-    expect(names({ status: 'sent' })).toEqual([['Week 1', 'a.md']]);
-    expect(names({ search: ' week 2 ' })).toEqual([['Week 2', 'b2.pdf']]);
-    expect(items[0]!.name).toBe('b10.pdf');
-  });
-
-  it('can show only what fits, best first', () => {
-    const some = [item('a.pdf', { score: 0.6 }), item('b.pdf', { score: 1 }), item('c.pdf', { score: 0.2 }), item('d.pdf')];
-    const shown = (matches: boolean) => grouped(some, { ...all, matches })[0]![1].map((i) => i.name);
-    expect(shown(true)).toEqual(['b.pdf', 'a.pdf']);
-    expect(shown(false)).toEqual(['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf']);
-  });
-
   it('keeps the order things were found in', () => {
     const now = Date.UTC(2100, 0, 1);
     const places = Array.from({ length: 1000 }, (_, i) => placeOf(now, i));
@@ -89,10 +56,7 @@ describe('the list', () => {
     expect(Number.isSafeInteger(places.at(-1))).toBe(true);
   });
 
-  it('finds duplicates and counts', () => {
-    expect([...duplicates(items)]).toEqual([items[3]!.id]);
-    const same = [item('x.pdf', { size: 5 }), item('x.pdf', { size: 5, url: 'https://b.example/y' })];
-    expect(duplicates(same).size).toBe(1);
+  it('is counted', () => {
     expect(totals(items)).toEqual({ count: 4, size: 14, unknown: 2 });
     expect(new Set(items.flatMap((i) => [i.id, i.transfer])).size).toBe(8);
   });

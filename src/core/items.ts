@@ -1,8 +1,6 @@
 // What was collected and waits to be chosen and sent.
 
-import { MATCH } from './find';
 import type { Code } from './protocol';
-import { pageKey, webUrl } from './urls';
 
 export type ItemKind = 'page' | 'file' | 'image' | 'screenshot';
 export type Status = 'new' | 'sent' | 'changed' | 'unsupported' | 'failed';
@@ -18,6 +16,7 @@ export const FETCH_MESSAGES = {
   too_many: 'The site asks for a pause. Try again later.',
   site_error: 'The site answered with an error.',
   offline: 'The site could not be reached.',
+  slow: 'This took too long to open.',
   redirect: 'This link leads to another place, which the extension doesn’t open without your OK.',
   risky: 'This link might change something on the site, so it wasn’t opened.',
   web_page: 'This link is a web page, not a file. Open it and choose “This page”.',
@@ -49,6 +48,17 @@ export type Item = {
   stored: boolean;
   /** How well it fits what the last scan looked for, from 0 to 1. */
   score?: number;
+  /** The search that found it. */
+  search?: string;
+  /**
+   * Found by a search, but not for Prep as it is: `found` was left out, and
+   * of `used` there are passages in a document. Without it, it is in the list.
+   */
+  place?: 'found' | 'used' | undefined;
+  /** The user took it out, so no later choice brings it back. */
+  out?: boolean;
+  /** A document that was made from pages. */
+  made?: boolean;
   /** Of its transfer to Prep: the same after a break. */
   transfer: string;
   /** Its place in the list: see `placeOf`. */
@@ -148,49 +158,6 @@ export function newItem(fields: Pick<Item, 'kind' | 'group' | 'title' | 'url'> &
  * of a date, a number can't hold a ten-thousandth of a millisecond.
  */
 export const placeOf = (now: number, index: number) => now * 1000 + index;
-
-/** Items that are the same as one before them: by address, or by name and size. */
-export function duplicates(items: Item[]): Set<string> {
-  const seen = new Set<string>();
-  const found = new Set<string>();
-  for (const item of items) {
-    const url = item.kind === 'file' || item.kind === 'image' ? webUrl(item.url) : null;
-    const keys = [
-      ...(url ? [`url ${pageKey(url)}`] : []),
-      ...(item.size ? [`file ${item.size} ${item.name.toLowerCase()}`] : []),
-    ];
-    if (keys.some((key) => seen.has(key))) found.add(item.id);
-    for (const key of keys) seen.add(key);
-  }
-  return found;
-}
-
-export const isMatch = (item: Item) => (item.score ?? 0) >= MATCH;
-
-/** `matches`: only what fits what was looked for, best first. */
-export type Filter = { matches?: boolean; search: string; kind: ItemKind | 'all'; status: Status | 'all'; sort: 'found' | 'name' | 'type' | 'size' };
-
-/** The items to show, in groups in the order they were found. */
-export function grouped(items: Item[], filter: Filter): [group: string, items: Item[]][] {
-  const search = filter.search.trim().toLowerCase();
-  const shown = items.filter(
-    (i) =>
-      (!filter.matches || isMatch(i)) &&
-      (filter.kind === 'all' || i.kind === filter.kind) &&
-      (filter.status === 'all' || i.status === filter.status) &&
-      (!search || [i.name, i.title, i.group].some((text) => text.toLowerCase().includes(search))),
-  );
-  const groups = new Map<string, Item[]>();
-  for (const item of shown) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-  const order: Record<Filter['sort'], (a: Item, b: Item) => number> = {
-    found: (a, b) => (filter.matches ? (b.score ?? 0) - (a.score ?? 0) : 0),
-    name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
-    type: (a, b) => a.type.localeCompare(b.type),
-    // Unknown sizes last.
-    size: (a, b) => (b.size ?? -1) - (a.size ?? -1),
-  };
-  return [...groups].map(([group, list]) => [group, [...list].sort(order[filter.sort])]);
-}
 
 /** `unknown`: how many sizes aren't known yet, so the total is at least `size`. */
 export function totals(items: Item[]): { count: number; size: number; unknown: number } {

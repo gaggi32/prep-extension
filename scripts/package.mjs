@@ -31,11 +31,13 @@ const FILES = [
   'panel.html', 'panel.js', 'worker.js',
 ];
 const PERMISSIONS = {
-  permissions: ['activeTab', 'nativeMessaging', 'offscreen', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage'],
-  optional_permissions: ['downloads', 'tabs', 'webRequest'],
-  optional_host_permissions: ['http://*/*', 'https://*/*'],
+  permissions: ['nativeMessaging', 'offscreen', 'scripting', 'sidePanel', 'storage', 'tabs', 'unlimitedStorage', 'webRequest'],
+  host_permissions: ['http://*/*', 'https://*/*'],
 };
-const NEVER = ['host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources', 'update_url'];
+const NEVER = [
+  'optional_permissions', 'optional_host_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources',
+  'update_url',
+];
 
 const problems = [];
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');

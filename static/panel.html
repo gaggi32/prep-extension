@@ -7,103 +7,61 @@
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <header class="card">
+    <header>
       <h1>Prep</h1>
       <p id="prep-status" role="status"></p>
-      <div id="prep-buttons" class="row"></div>
-      <div id="repair" hidden>
-        <p>To repair the connection:</p>
-        <ol>
-          <li>Open Prep on this computer.</li>
-          <li>Go to Settings → Browser extension and follow the steps there.</li>
-          <li>Come back here and click Check connection.</li>
-        </ol>
-        <p>Until then, you can save what you selected to your Downloads folder.</p>
-      </div>
+      <button type="button" class="btn btn--small" id="more" aria-haspopup="dialog">More</button>
     </header>
 
     <main>
-      <div id="message" class="note" role="status" aria-live="polite" hidden></div>
+      <div id="setup" class="note" hidden></div>
 
-      <section id="collect" class="card" aria-labelledby="collect-title">
-        <h2 id="collect-title">Collect</h2>
-        <div class="grid">
-          <button type="button" class="btn" data-how="page">This page</button>
-          <button type="button" class="btn" data-how="selection">Selected text</button>
-          <button type="button" class="btn" data-how="pick">Pick a part…</button>
-          <button type="button" class="btn" data-how="files">Linked files</button>
-          <button type="button" class="btn" data-how="images">Pictures</button>
-          <button type="button" class="btn" data-how="screenshot">Screenshot</button>
-          <button type="button" class="btn" id="tabs">Open tabs…</button>
-          <button type="button" class="btn" id="scan-start">Scan website…</button>
-        </div>
-        <button type="button" class="btn btn--main" id="stop-pick" hidden>Stop picking (Esc)</button>
-        <details>
-          <summary>Paste links</summary>
-          <form id="links-form">
-            <label for="links">Links to files, one per line</label>
-            <textarea id="links" rows="4" spellcheck="false" required></textarea>
-            <button type="submit" class="btn">Add links</button>
-          </form>
-        </details>
+      <section id="welcome" aria-labelledby="welcome-title">
+        <h2 id="welcome-title">What do you need for your exam?</h2>
+        <p>
+          Say what to take and what to leave out. Prep goes through this website, takes the parts that fit, and makes
+          one short document of them, with only the files you need.
+        </p>
+        <div id="ideas"></div>
+        <p class="small">
+          It only opens pages, one a second, and leaves out links that look like they change something. It can’t catch
+          every one, and the site can see the visits. Only search sites you’re allowed to.
+        </p>
       </section>
 
-      <section id="scan" class="card" aria-labelledby="scan-title" hidden>
-        <h2 id="scan-title">Scan</h2>
-        <p id="scan-status" role="status"></p>
-        <div id="scan-facts"></div>
-        <div id="scan-buttons" class="row"></div>
+      <div id="said" role="log" aria-live="polite" aria-label="Chat"></div>
+
+      <section id="work" class="card" aria-label="Progress" hidden>
+        <p id="work-status" role="status"></p>
+        <progress id="work-bar" aria-label="Progress"></progress>
+        <p id="work-facts" class="small"></p>
+        <div id="work-buttons" class="row"></div>
       </section>
 
-      <section class="card" aria-labelledby="list-title">
-        <h2 id="list-title">Review</h2>
-        <div id="tools" class="tools" hidden>
-          <input id="search" type="search" placeholder="Search" aria-label="Search" />
-          <select id="kind" aria-label="Show">
-            <option value="all">Everything</option>
-            <option value="page">Pages</option>
-            <option value="file">Files</option>
-            <option value="image">Pictures</option>
-            <option value="screenshot">Screenshots</option>
-          </select>
-          <select id="status" aria-label="Status">
-            <option value="all">Any status</option>
-            <option value="new">New</option>
-            <option value="changed">Changed</option>
-            <option value="failed">Failed</option>
-            <option value="sent">Already sent</option>
-            <option value="unsupported">Can’t be used</option>
-          </select>
-          <select id="sort" aria-label="Sort by">
-            <option value="found">As found</option>
-            <option value="name">By name</option>
-            <option value="type">By type</option>
-            <option value="size">By size</option>
-          </select>
+      <section id="result" class="card" aria-labelledby="result-title" hidden>
+        <div class="result__head">
+          <h2 id="result-title">For Prep</h2>
+          <span id="totals" class="small" aria-live="polite"></span>
         </div>
-        <label id="matches-row" class="tab" hidden><input id="matches" type="checkbox" /><span id="matches-text"></span></label>
         <div id="list"></div>
       </section>
 
-      <details class="card">
-        <summary>Access and privacy</summary>
-        <p>
-          What you choose goes only to Prep on this computer, and only when you click Send to Prep. Claude reads it when
-          you make a pack with it in Prep. Nothing goes to the extension’s developer.
-        </p>
-        <h3>Sites the extension has access to</h3>
-        <ul id="sites" class="items"></ul>
-        <h3>Scan history</h3>
-        <p id="history"></p>
-        <button type="button" class="btn btn--small" id="clear-history">Clear history</button>
-      </details>
+      <div id="message" class="note" role="status" aria-live="polite" hidden></div>
     </main>
 
     <footer>
-      <div id="totals" aria-live="polite"></div>
-      <progress id="progress" aria-label="Sent" hidden></progress>
-      <span id="progress-text" role="status"></span>
-      <div id="actions" class="row"></div>
+      <div id="send" hidden>
+        <progress id="progress" aria-label="Added to Prep" hidden></progress>
+        <div id="actions" class="row"></div>
+      </div>
+      <form id="ask">
+        <label id="where" for="text"></label>
+        <div class="ask__row">
+          <button type="button" class="round" id="add" aria-label="Add pages yourself" aria-haspopup="dialog">+</button>
+          <textarea id="text" rows="1" maxlength="1000" placeholder="All about brakes, no solutions"></textarea>
+          <button type="submit" class="round round--main" id="ask-button" aria-label="Ask">↑</button>
+        </div>
+      </form>
     </footer>
 
     <dialog id="dialog"></dialog>

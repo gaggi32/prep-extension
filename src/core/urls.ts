@@ -168,16 +168,3 @@ export function inScope(url: URL, scope: Scope): boolean {
   if (scope.exclude.some((part) => part.trim() && href.includes(part.trim().toLowerCase()))) return false;
   return !scope.links || scope.links.includes(pageKey(url));
 }
-
-/** The addresses in a pasted text, each once. `wrong` counts the lines without one. */
-export function pastedLinks(text: string, max = 200): { urls: URL[]; wrong: number; cut: boolean } {
-  const urls = new Map<string, URL>();
-  let wrong = 0;
-  for (const line of text.split(/\s+/).filter(Boolean)) {
-    const url = webUrl(line.replace(/^[<("']+|[>)"',;]+$/g, ''));
-    if (url) urls.set(pageKey(url), url);
-    else wrong++;
-  }
-  const all = [...urls.values()];
-  return { urls: all.slice(0, max), wrong, cut: all.length > max };
-}

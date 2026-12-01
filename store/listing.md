@@ -19,20 +19,16 @@ current fields and picture sizes when submitting. Edge's sizes below were checke
 > Collect for Prep is the companion of Prep, a free desktop app for Windows and macOS that
 > turns your course materials into a study guide and exercises. This extension needs Prep.
 >
-> Open a page, click the icon and choose what you need:
-> • this page, selected text or just a part of it
-> • linked files and pictures, or a screenshot of what you see
-> • open tabs you pick, or a list of links
-> • a whole course, scanned slowly and within limits you see first
+> Open a course page, click the icon and say what you need, such as "all about brakes, no
+> solutions". The extension goes through the course or website. Claude chooses, through Prep and
+> under your own Claude account. You get one short document with the parts that fit, word for
+> word and with their sources, and only the files you need.
 >
-> Look through everything, rename it, and combine pages into one file. Nothing is sent before
-> you click "Send to Prep". The files then wait in Prep until you add them to a pack.
+> Files only go to Prep when you click "Add to Prep", and wait there until you add them to a
+> pack. After a search, the text of the pages that may fit and the list of what was found also
+> go to Claude. There is no account of ours, no tracking and no server.
 >
-> Your materials go only to Prep on your own computer. There is no account, no tracking and no
-> server. Claude processes them later, if you make a pack with them in Prep.
->
-> Access to a site is asked for only when it is needed, and you can remove it at any time. The
-> extension never submits forms and skips links that look like they change something. It can't
+> The extension can read all websites, but only does when you click or ask. It never submits forms and skips links that look like they change something. It can't
 > recognise every such link. Only scan sites you are allowed to scan.
 
 Check that Prep is free and which systems it supports before submitting.
@@ -44,28 +40,27 @@ Check that Prep is free and which systems it supports before submitting.
 
 ## Privacy answers
 
-**Single purpose:** Collect course materials the user chooses on websites and send them to the
+**Single purpose:** Find the course materials the user asks for on websites, and send them to the
 Prep app on the same computer.
 
 | Permission | Reason |
 |---|---|
-| `activeTab` | Read or take a picture of the page the user is on, after they click the extension's icon and choose what to collect. |
 | `scripting` | Run the extension's own packaged reader in that page, to turn its content into text and list its files. |
 | `sidePanel` | The extension's only interface. It stays open while the user looks through pages. |
-| `nativeMessaging` | Send the chosen items to the Prep app on the same computer. It is the only place they go. |
-| `storage` | Keep the connection to Prep, its limits, and the sites where the user confirmed a scan. |
+| `nativeMessaging` | Send the chosen items to the Prep app on the same computer. What the user asks also goes there, and Prep passes it to the user's own Claude. |
+| `storage` | Keep the connection to Prep and its limits. |
 | `unlimitedStorage` | Keep collected files, which can be up to 100 MB each, until the user sends or removes them. |
 | `offscreen` | Parse downloaded pages with DOMParser, which a service worker doesn't have. Nothing in them runs. |
-| `webRequest` (optional) | Read the Location header of the extension's own requests, so a redirect is checked before it is followed. Nothing is blocked or changed. |
-| `tabs` (optional) | Show the titles of open tabs, so the user can pick which ones to collect. |
-| `downloads` (optional) | Save the chosen files to Downloads when Prep isn't connected. |
-| Host access (optional) | Course sites are different for every user, so they can't be listed. Access is asked for one site at a time after a click, for downloading chosen files, scanning a course the user set up, or reading tabs they picked. |
+| `webRequest` | Read the Location header of the extension's own requests, so a redirect is checked before it is followed. Nothing is blocked or changed. |
+| `tabs` | Know which page the user is on, and show the titles of open tabs, so the user can pick some. |
+| Host access (all websites) | Course sites are different for every user, so they can't be listed. The user says what they need, and the extension searches the website in the open tab, without asking for each site first. Pages are read only after the user asks or adds them. |
 
 **Remote code:** No. All code is in the package.
 
 **Data:** Read each store's definitions when you answer. The extension handles **website
 content** and **the addresses of pages** the user chooses (which a store may count as web
-history), so declare these even though they only go to the user's own computer. Course
+history), and the user's **questions**. When the user asks, parts of these go to the user's own
+Claude account, so declare them. Course
 pages can also contain personal information. It doesn't collect passwords, cookies,
 payment, health or location data.
 
@@ -77,7 +72,7 @@ works once the repo is public)
 
 ## Notes for the review
 
-> The extension needs the Prep desktop app, version 0.4.1 or newer, from
+> The extension needs the Prep desktop app, version 0.6.0 or newer, from
 > https://github.com/gaggi32/prep/releases. In Prep, open Settings → browser extension and
-> follow the steps from "Connect and test". No login is needed. Without Prep, you can
-> test collecting on any public page with "This page", "Linked files" and "Save to Downloads".
+> follow the steps. Asking also needs Claude Code with a Claude account. Without Prep, you can
+> test adding pages on any public website with the + button.

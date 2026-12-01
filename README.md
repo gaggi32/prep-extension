@@ -1,7 +1,7 @@
 # Collect for Prep
 
-The browser extension for [Prep](https://github.com/gaggi32/prep). Choose course materials
-on websites where you are signed in, look through them, and send them to Prep on your
+The browser extension for [Prep](https://github.com/gaggi32/prep). Say which course materials
+you need from a website, also one where you are signed in, and add them to Prep on your
 computer. It is made for Google Chrome and Microsoft Edge on Windows and macOS. Brave, Vivaldi,
 Opera and Chromium can be chosen too. Firefox and Safari don't work.
 
@@ -11,27 +11,27 @@ Opera and Chromium can be chosen too. Firefox and Safari don't work.
 
 ## What it does
 
-- **Collects** this page as Markdown (headings, lists, tables, code, formulas), selected
-  text, a part you pick, linked files, pictures, a screenshot of what you see, open tabs you
-  choose, or a list of links.
-- **Scans a course**, slowly and within limits you see first. It pauses when the site asks
-  it to or your sign-in expires, and goes on only when you click Resume. **Check for
-  changes** compares with the last scan, only when you click it.
-- **Lets you choose**: search, filter, sort, preview, rename, and combine pages into one file.
-  Nothing is sent before you click **Send to Prep**.
-- **Sends** straight to Prep, which starts if it is closed. Files wait there in **Web
-  imports** until you add them to a pack. Without Prep, save them to Downloads.
+- **Say what you need**, and what not, such as "all about brakes, no solutions". The extension
+  goes through the course, section or website you are on, and shows how far it is.
+- **Get little, not everything.** Claude chooses the pages that fit, and in them the parts that
+  fit. Those are put into **one document, word for word**, in the order to learn them and with
+  their sources. Nothing is rewritten, so nothing is made up. What is on several pages is there
+  once. Of the files, only those you need are chosen, such as the final one of three versions.
+- **Change it**: "also week 3" or "with the solutions" needs no new search. What you take
+  out stays out. The panel is only a chat and the result, with no lists of sources.
+- **Add to Prep** sends what is chosen. Prep starts if it is closed, and keeps it in **Web
+  imports** until you add it to a pack. Claude works through Prep, under your own account.
 
-![The choices before a website scan](docs/images/scan.png)
+![A search](docs/images/scan.png)
 
 ## Install
 
-You need Prep 0.4.1 or newer, and a browser with Chromium 116 or newer.
+You need Prep 0.6.0 or newer, and a browser with Chromium 116 or newer.
 
 1. In Prep, open **Settings → browser extension → set up extension**.
-2. Follow the steps there. Prep downloads the extension, checks its signature and shows its folder.
-3. In the browser, you turn on **Developer mode**, click **Load unpacked** and choose that folder.
-4. Connect, allow it in Prep, and wait until it says **Connected**.
+2. Click your browser. Prep downloads the extension, checks its signature and shows its folder.
+3. In the browser, turn on **Developer mode**, click **Load unpacked** and choose that folder.
+4. Click the extension, then **Connect**, and **Allow** in Prep.
 
 Developer mode has to stay on while you use this kind of install. If you stop using the
 extension, remove it in the browser and turn Developer mode off again. A store version,
@@ -39,13 +39,13 @@ which doesn't need it, isn't available yet.
 
 ## Update
 
-In Prep, open the same page, click **check for updates**, then **update extension**. Prep
+In Prep, open the same page, then **Manage**, click **check for updates**, then **update extension**. Prep
 says first if a version can ask for something new. Then click **Reload to update** in the side
 panel. You can go back to the version before.
 
 | Extension | Needs Prep | Protocol |
 |---|---|---|
-| 0.1 | 0.4.1 or newer | 1 |
+| 0.1 | 0.6.0 or newer | 1 |
 
 If two versions don't fit, the extension says which one to update.
 
@@ -53,47 +53,50 @@ If two versions don't fit, the extension says which one to update.
 
 - Prep takes PDF, PNG, JPG, TXT, MD, DOCX and PPTX, up to 100 MB each, and 40 files per pack.
   Prep tells the extension these limits.
-- A scan covers 2 levels and 100 pages unless you change it, and never more than 5 and 500.
+- A search goes through all pages of the course, section or website, up to 500 pages and 5
+  links deep, about one page a second. If there are more, it says so.
+- **Claude can be wrong**, and leave out something you need: look at the
+  document, and ask for what is missing. It doesn't look into files, and chooses them by their names and sections.
+- It reads about 12 questions' worth of pages closely (some 700,000 characters), those that fit
+  best first. If there were more, it says how many.
+- Pictures in pages aren't in the document. Ask for pictures to get them as files.
+- A search uses your Claude limit: the more pages fit, the more. If it runs out, nothing is lost.
 - It never submits forms or clicks on pages. It skips links that look like signing out,
   changing, joining, handing in, tests, marks, messages or people. **It can't recognise every
   such link: on some sites, just opening a page changes something.** Opening pages can also
   mark them as viewed. Only scan sites you are allowed to scan.
 - It doesn't get around access rules, CAPTCHAs, download blocks or copy protection.
-- Pages that only show their content with scripts can't be scanned. Open such a page and
-  use **This page**.
-- A change in a file that is only linked isn't noticed, because finding it would mean
-  downloading the file. Deleted pages aren't noticed either.
+- Pages that only show their content with scripts can't be searched. Open such a page and
+  add it with **+**.
 - Redirects to another site, and from https to http, aren't followed.
-- There is no full-page screenshot.
 
 ## Permissions
 
 | Permission | What for |
 |---|---|
-| `activeTab`, `scripting` | Read the page you are on, after you click the icon |
+| All websites, `scripting` | Search the website you ask about, read tabs you pick, and download the files you add |
+| `tabs` | Show your open tabs, so you can pick some, and know which page you are on |
+| `webRequest` | See where a site redirects the extension's own requests, before following |
 | `sidePanel` | The panel |
 | `nativeMessaging` | Talk to Prep on this computer |
-| `storage`, `unlimitedStorage` | Keep what you collected until you send or remove it |
+| `storage`, `unlimitedStorage` | Keep what was found until you add or remove them |
 | `offscreen` | Read downloaded pages without running them |
-| A site (asked for when needed) | Download the files you chose there, scan a website, or read tabs you picked |
-| `webRequest` (asked for when needed) | See where a site redirects the extension's own requests, before following |
-| `tabs` (asked for when needed) | Show your open tabs, so you can choose some |
-| `downloads` (asked for when needed) | Save to Downloads |
 
-You can remove each site under **Access and privacy** in the panel. More: [PRIVACY.md](PRIVACY.md).
+You can limit the access to websites in the browser, in the extension's details. More: [PRIVACY.md](PRIVACY.md).
 
 ## If something doesn't work
 
 | What you see | What to do |
 |---|---|
-| The browser can't find Prep | In Prep, open the extension's page and click **repair**. Then close the browser completely and open it again. |
+| The browser can't find Prep | In Prep, open the extension's page and click your browser again. Then close the browser completely and open it again. |
 | The browser doesn't let this extension reach Prep | It isn't the extension from Prep's folder. Remove it, then add that folder again. |
 | This browser isn't connected | Click **Connect**, then **Allow** in Prep. |
-| The extension can't read this page | Click its icon in the toolbar on that page. It can't read the browser's own pages or its store. |
+| The extension can't read this page | Open a website. It can't read the browser's own pages or its store. |
 | The extension is switched off | Turn on Developer mode, then switch the extension on. |
 | Developer mode is locked | A school or company manages the browser. Ask them. |
-| A file "may be a sign-in or error page" | Sign in on the site, then click **Retry failed**. |
-| No access to a site | Click Send again, then allow it when the browser asks. |
+| A file "may be a sign-in or error page" | Sign in on the site, then add it again. |
+| The browser keeps it from reading websites | Click **Allow all websites** in the panel. |
+| It needs a newer Prep | Update Prep: Settings → system. |
 
 In Prep, **show diagnostics** gives you a text for a report. It has no names, addresses or content.
 

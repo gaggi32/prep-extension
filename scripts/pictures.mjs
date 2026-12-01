@@ -34,27 +34,26 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 880, height: 800 });
   await page.goto(`${base}/course/`);
+  // Before there is another tab: one in the background can't always be drawn.
+  const course = await page.screenshot({ encoding: 'base64' });
   const panel = await browser.newPage();
   await panel.setViewport({ width: 400, height: 800 });
   await panel.evaluateOnNewDocument((url) => {
     const query = chrome.tabs.query.bind(chrome.tabs);
     chrome.tabs.query = (q) => (q.active ? query({ url: `${url}/*` }) : query(q));
-    // No helper is registered here, so Prep's answer is made up.
+    // No helper is registered here, so what Prep and Claude say is made up.
+    const { said = [], shown = {} } = JSON.parse(sessionStorage.getItem('pictures') ?? '{}');
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     const limits = { file: 104857600, chunk: 262144, open: 4, store: 2147483648, used: 0, sources: 40 };
     chrome.runtime.sendMessage = async (m) => {
       const answer = await send(m.type === 'check' ? { type: 'state' } : m);
       if (answer?.state) answer.state.prep = { state: 'connected', hello: { app: '0.4.0', limits, types: ['pdf', 'docx', 'pptx', 'md'] } };
+      if (answer?.state) Object.assign(answer.state, shown, { chat: { said, asking: false, progress: null, canGoOn: false } });
       return answer;
     };
   }, base);
   await panel.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await panel.goto(`chrome-extension://${id}/panel.html`);
-  const press = async (name) => {
-    await panel.waitForFunction((n) => [...document.querySelectorAll('button')].some((b) => b.textContent === n && !b.disabled), {}, name);
-    await panel.evaluate((n) => [...document.querySelectorAll('button')].find((b) => b.textContent === n).click(), name);
-    await sleep(700);
-  };
   // The address of the test server says nothing to a reader.
   const tidy = () =>
     panel.evaluate((host) => {
@@ -67,26 +66,41 @@ try {
   };
 
   const start = await shot();
-  await press('This page');
-  await press('Linked files');
-  await panel.evaluate(() => {
-    for (const box of document.querySelectorAll('.group__head input:enabled:not(:checked)')) box.click();
-  });
-  await sleep(700);
-  await panel.evaluate(() => document.getElementById('list-title').scrollIntoView());
-  const list = await shot();
-  await tidy();
-  await panel.screenshot({ path: join(root, 'docs/images/panel.png') });
-  await panel.evaluate(() => scrollTo(0, 0));
-  await press('Scan website…');
-  await tidy();
-  await panel.screenshot({ path: join(root, 'docs/images/scan.png') });
+  // What a search shows, and what came of it.
+  const draw = async (said, shown) => {
+    await panel.evaluate((all) => sessionStorage.setItem('pictures', JSON.stringify(all)), { said, shown });
+    await panel.reload();
+    await sleep(1200);
+  };
+  const asked = [
+    { role: 'user', text: 'Everything about gears, no solutions' },
+    { role: 'assistant', text: 'I look for everything about gears in this course, and leave out the solutions.' },
+  ];
+  const scan1 = {
+    id: 'x', start: `${base}/course/`, scope: {}, depth: 2, maxPages: 100, adapter: '', state: 'running', opened: 14, files: 6, waiting: 9,
+    skipped: { risky: 3, outside: 2, failed: 0, needsBrowser: 0 }, incomplete: [],
+  };
+  await draw(asked, { scan: scan1, items: [] });
   const scan = await shot();
-  const course = await page.screenshot({ encoding: 'base64' });
+  await panel.screenshot({ path: join(root, 'docs/images/scan.png') });
+  const item = (name, fields) => ({
+    id: name, transfer: name, kind: 'page', group: 'Week 1', title: name, name, url: `${base}/${name}`, type: 'md', size: 9000, selected: false, status: 'new', stored: true, at: 1, ...fields,
+  });
+  const items = [
+    item('Gears', { made: true, selected: true }),
+    item('Gears explained.pdf', { kind: 'file', type: 'pdf', title: 'Gears explained', size: null, selected: true }),
+    item('Learning objectives.pdf', { kind: 'file', type: 'pdf', title: 'Learning objectives', size: null, selected: true }),
+    ...Array.from({ length: 5 }, (_, i) => item(`Used ${i}`, { place: 'used' })),
+    ...Array.from({ length: 21 }, (_, i) => item(`Left ${i}`, { place: 'found' })),
+  ];
+  const came = 'I looked at 23 pages and 6 files. This is what you need: 1 document and 2 files. The text is from 5 pages, word for word: 1,240 of their 3,900 words, and nothing twice.';
+  await draw([...asked, { role: 'assistant', text: came, how: 'result' }], { scan: { ...scan1, state: 'done' }, items });
+  const list = await shot();
+  await panel.screenshot({ path: join(root, 'docs/images/panel.png') });
 
   const store = await browser.newPage();
   await store.setViewport({ width: 1280, height: 800 });
-  for (const [name, side] of Object.entries({ '1-collect': start, '2-choose': list, '3-scan': scan })) {
+  for (const [name, side] of Object.entries({ '1-ask': start, '2-search': scan, '3-result': list })) {
     const img = (data) => `<img src="data:image/png;base64,${data}">`;
     await store.setContent(`<style>body{margin:0;display:flex}img{display:block}img+img{box-shadow:-1px 0 0 #ccc}</style>${img(course)}${img(side)}`);
     await store.screenshot({ path: join(root, `store/images/${name}.png`) });

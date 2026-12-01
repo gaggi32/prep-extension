@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { MATCH, score, wanted } from './find';
+import { score, wanted } from './find';
+
+/** At least half of it. */
+const MATCH = 0.5;
 
 const of = (description: string, texts: string[], type = '') => score(wanted(description), texts, type);
 

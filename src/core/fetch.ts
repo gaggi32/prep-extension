@@ -31,6 +31,8 @@ export type Limits = {
   /** Whether a redirect may be followed there, after the checks made here. */
   allowed: (url: URL) => boolean;
   signal?: AbortSignal;
+  /** Milliseconds without anything from the site. */
+  quiet?: number;
 };
 
 export type Got = {
@@ -44,6 +46,8 @@ export type Got = {
 };
 
 const MAX_REDIRECTS = 5;
+/** The browser stops the whole worker when an answer takes 30 s. */
+export const QUIET_MS = 25_000;
 /** Longer is no pause but a no. */
 const MAX_WAIT = 10 * 60_000;
 
@@ -64,7 +68,7 @@ export function isSignInPage(html: string): boolean {
 }
 
 /** Read at most `max` bytes, whatever the length in its header says. */
-async function readLimited(response: Response, max: number): Promise<Blob> {
+async function readLimited(response: Response, max: number, onData: () => void): Promise<Blob> {
   if (Number(response.headers.get('content-length') ?? 0) > max) {
     await response.body?.cancel().catch(() => {});
     throw new FetchError('too_large');
@@ -76,6 +80,7 @@ async function readLimited(response: Response, max: number): Promise<Blob> {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return new Blob(parts);
+    onData();
     size += value.length;
     if (size > max) {
       await reader.cancel().catch(() => {});
@@ -90,7 +95,17 @@ export async function get(start: URL, deps: Deps, limits: Limits): Promise<Got> 
   for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
     if (isRisky(url)) throw new FetchError('risky', undefined, url);
     if (!(await deps.hasAccess(url))) throw new FetchError('no_access', undefined, url);
+    const slow = new AbortController();
+    const signal = limits.signal ? AbortSignal.any([limits.signal, slow.signal]) : slow.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Counts anew from here. */
+    const heard = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => slow.abort(), limits.quiet ?? QUIET_MS);
+    };
+    const lost = () => new FetchError(limits.signal?.aborted ? 'cancelled' : slow.signal.aborted ? 'slow' : 'offline');
     let response: Response;
+    heard();
     try {
       response = await deps.fetch(url.href, {
         method: 'GET',
@@ -98,10 +113,13 @@ export async function get(start: URL, deps: Deps, limits: Limits): Promise<Got> 
         redirect: 'manual',
         cache: 'no-store',
         referrerPolicy: 'no-referrer',
-        signal: limits.signal ?? null,
+        signal,
       });
-    } catch {
-      throw new FetchError(limits.signal?.aborted ? 'cancelled' : 'offline');
+    } catch (err) {
+      // Prep's own downloads say what went wrong.
+      throw err instanceof FetchError ? err : lost();
+    } finally {
+      clearTimeout(timer);
     }
 
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400 && response.status !== 304)) {
@@ -145,11 +163,14 @@ export async function get(start: URL, deps: Deps, limits: Limits): Promise<Got> 
       throw new FetchError('unsupported_type');
     }
     let data: Blob;
+    heard();
     try {
-      data = await readLimited(response, limits.max);
+      data = await readLimited(response, limits.max, heard);
     } catch (err) {
       if (err instanceof FetchError) throw err;
-      throw new FetchError(limits.signal?.aborted ? 'cancelled' : 'offline');
+      throw lost();
+    } finally {
+      clearTimeout(timer);
     }
     if (data.size === 0) throw new FetchError('empty');
     // Also when it says it is a file: the start says what it is.

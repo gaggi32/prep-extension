@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanUrl, inScope, isRisky, isTooWide, pageKey, pastedLinks, scopeFor, webUrl, type Scope } from './urls';
+import { cleanUrl, inScope, isRisky, isTooWide, pageKey, scopeFor, webUrl, type Scope } from './urls';
 
 const site = (path: string) => new URL(path, 'https://school.example');
 
@@ -113,12 +113,5 @@ describe('addresses', () => {
     for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://x/1', 'mailto:a@b.example', 'x']) {
       expect(webUrl(bad)).toBeNull();
     }
-  });
-
-  it('finds the links in a pasted text', () => {
-    const found = pastedLinks('<https://a.example/1>,\nhttps://a.example/1#x  javascript:alert(1)\n(http://b.example/2)');
-    expect(found.urls.map((u) => u.href)).toEqual(['https://a.example/1#x', 'http://b.example/2']);
-    expect([found.wrong, found.cut]).toEqual([1, false]);
-    expect(pastedLinks('https://a.example/1 https://a.example/2', 1).cut).toBe(true);
   });
 });

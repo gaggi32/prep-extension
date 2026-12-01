@@ -4,7 +4,7 @@
 
 /** The oldest and newest protocol this extension speaks. */
 export const PROTOCOLS: [number, number] = [1, 1];
-export const FEATURES = ['resume', 'test'];
+export const FEATURES = ['resume', 'test', 'find'];
 
 export const MESSAGES = {
   bad_message: 'Prep and the extension did not understand each other. Update both.',
@@ -26,6 +26,9 @@ export const MESSAGES = {
   disk_full: 'The disk is full.',
   cancelled: 'Cancelled.',
   internal: 'Something went wrong in Prep. Try again.',
+  claude_setup: 'Claude isn’t ready in Prep. Look in Prep: Settings → Claude.',
+  claude_limit: 'Your Claude limit is used up for now. Try again when it is back.',
+  claude_failed: 'Claude gave no answer that could be used. Ask again, or in other words.',
   // These come from the extension itself.
   no_host: 'The browser can’t find Prep. Set up or repair the extension in Prep: Settings → Browser extension.',
   forbidden: 'The browser doesn’t let this extension reach Prep. Repair it in Prep: Settings → Browser extension.',

@@ -2,8 +2,7 @@
 //
 // dev: with the development id (its key's private half was never kept) and
 //   Prep's development host.
-// test: as dev, but it may reach the local test site without asking, because a
-//   headless browser can't answer the browser's question. Never given to anyone.
+// test: as dev, with a host of its own. Never given to anyone.
 //
 // direct, chrome, edge: for releases. Only scripts/package.mjs builds these: it
 //   gives the direct install its key and checks the result.
@@ -32,9 +31,9 @@ const manifest = {
   action: { default_title: 'Collect for Prep', default_icon: { 32: 'icons/32.png' } },
   side_panel: { default_path: 'panel.html' },
   background: { service_worker: 'worker.js', type: 'module' },
-  permissions: ['activeTab', 'nativeMessaging', 'offscreen', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage'],
-  optional_permissions: ['downloads', 'tabs', 'webRequest'],
-  optional_host_permissions: ['http://*/*', 'https://*/*'],
+  permissions: ['nativeMessaging', 'offscreen', 'scripting', 'sidePanel', 'storage', 'tabs', 'unlimitedStorage', 'webRequest'],
+  // All websites, so that the user can just say what they want.
+  host_permissions: ['http://*/*', 'https://*/*'],
   // Stricter than the default: nothing from elsewhere, not even pictures.
   content_security_policy: {
     extension_pages:
@@ -43,12 +42,6 @@ const manifest = {
   incognito: 'not_allowed',
 };
 if (target === 'direct' && !manifest.key) throw new Error('the direct install needs its key: use npm run package');
-if (target === 'test') {
-  manifest.host_permissions = ['http://localhost/*'];
-  manifest.permissions.push('webRequest', 'downloads', 'tabs');
-  manifest.optional_permissions = [];
-}
-
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(root, 'static'), out, { recursive: true });

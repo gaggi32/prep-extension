@@ -49,6 +49,14 @@ beforeAll(async () => {
       const more = setInterval(() => s.write(Buffer.alloc(500)), 2);
       return s.on('close', () => clearInterval(more));
     }
+    if (path === '/silent') return;
+    if (path === '/stuck.pdf') return void s.writeHead(200, { 'content-type': 'application/pdf' }).write('%PDF');
+    if (path === '/steady.pdf') {
+      s.writeHead(200, { 'content-type': 'application/pdf' });
+      let n = 0;
+      const more = setInterval(() => (n++ < 8 ? s.write('%PDF') : (clearInterval(more), s.end())), 100);
+      return;
+    }
     if (path === '/slow') return s.writeHead(429, { 'retry-after': '7' }).end();
     const status = /^\/(\d{3})$/.exec(path);
     return s.writeHead(status ? Number(status[1]) : 404).end();
@@ -142,6 +150,16 @@ describe('getting a file', () => {
     await expect(getFile(new URL('/slow', base), deps(), limits())).rejects.toMatchObject({ problem: 'too_many', wait: 7000 });
     expect(await problem('/file', deps({ fetch: () => Promise.reject(new TypeError()) }))).toBe('offline');
     expect(await problem('/file', deps(), { ...limits(), signal: AbortSignal.abort() })).toBe('cancelled');
+  });
+
+  it('gives up when nothing comes any more, but not on a slow download', async () => {
+    const l = { ...limits(), quiet: 400 };
+    expect(await problem('/silent', deps(), l)).toBe('slow');
+    expect(await problem('/stuck.pdf', deps(), l)).toBe('slow');
+    expect(await problem('/steady.pdf', deps(), l)).toBe('ok');
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    expect(await problem('/silent', deps(), { ...l, signal: stop.signal })).toBe('cancelled');
   });
 
   it('reads how long to wait', () => {

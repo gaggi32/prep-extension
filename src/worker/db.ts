@@ -3,6 +3,7 @@
 
 import { placeOf, type Item } from '../core/items';
 import type { Scan } from '../core/scan';
+import type { Kept } from './chat';
 
 const NAME = 'prep';
 const VERSION = 2;
@@ -119,14 +120,13 @@ async function on<T>(store: 'scan' | 'history', mode: IDBTransactionMode, work: 
 export const getScan = () => on<Scan | undefined>('scan', 'readonly', (s) => s.get('last'));
 export const saveScan = async (scan: Scan) => void (await on('scan', 'readwrite', (s) => s.put(scan, 'last')));
 
-/** The scans after it. */
-export const getNext = async () => (await on<Scan[] | undefined>('scan', 'readonly', (s) => s.get('next'))) ?? [];
-export const saveNext = async (scans: Scan[]) => void (await on('scan', 'readwrite', (s) => s.put(scans, 'next')));
+/** What was asked. It is in the same store, which needs no new version of the database. */
+export const getChat = () => on<Kept | undefined>('scan', 'readonly', (s) => s.get('chat'));
+export const saveChat = async (chat: Kept) => void (await on('scan', 'readwrite', (s) => s.put(chat, 'chat')));
 
 /** A hash of an address gives a hash of its content: no address, title or text. */
 export const getHistory = (key: string) => on<string | undefined>('history', 'readonly', (s) => s.get(key));
 export const saveHistory = async (key: string, hash: string) => void (await on('history', 'readwrite', (s) => s.put(hash, key)));
-export const countHistory = () => on<number>('history', 'readonly', (s) => s.count());
 
 export async function clearHistory() {
   await on('history', 'readwrite', (s) => s.clear());

@@ -17,6 +17,8 @@ const MAX_LINKS = 2000;
 export const PAUSE_MS = 1000;
 /** Without Retry-After: longer each time. */
 const BACK_OFF_MS = [5_000, 20_000, 60_000];
+/** So many pages in a row that take too long are about the whole site. */
+const MAX_SLOW = 3;
 
 /** `media`: shown in the page, not linked. Other than pictures, it only counts if it is a file. */
 export type Link = { url: string; label: string; section: string; media?: 'image' | 'other' };
@@ -56,6 +58,8 @@ export type Scan = {
   state: 'running' | 'paused' | 'interrupted' | 'sign_in' | 'stopped' | 'done';
   /** Why it is paused, for the panel. */
   problem?: Problem;
+  /** The site asked for a pause until then, for the panel. */
+  until?: number;
   /** What the user looks for: what fits it is opened first. Scans saved before 0.1 have none. */
   find?: string;
   /** Also pictures and other media in the pages. */
@@ -120,7 +124,9 @@ export function newScan(start: URL, scope: Scope, depth: number, maxPages: numbe
 }
 
 /** After the worker was stopped: nothing goes on by itself. */
-export const restored = (scan: Scan): Scan => (scan.state === 'running' ? { ...scan, state: 'interrupted' } : scan);
+export function restored({ until: _, ...scan }: Scan): Scan {
+  return scan.state === 'running' ? { ...scan, state: 'interrupted' } : scan;
+}
 
 function note(scan: Scan, reason: Reason) {
   if (!scan.incomplete.includes(reason)) scan.incomplete.push(reason);
@@ -208,12 +214,15 @@ function decodedPath(url: URL): string {
 export async function runScan(scan: Scan, deps: Deps, signal: AbortSignal): Promise<Scan> {
   const halt = () => {
     scan.state = signal.reason === 'stop' ? 'stopped' : 'paused';
+    delete scan.until;
     return scan;
   };
   scan.state = 'running';
   delete scan.problem;
+  delete scan.until;
   await deps.save(scan);
   let first = true;
+  let slow = 0;
   while (scan.queue.length > 0) {
     if (signal.aborted) break;
     try {
@@ -227,6 +236,7 @@ export async function runScan(scan: Scan, deps: Deps, signal: AbortSignal): Prom
     try {
       const got = await deps.get(url, scan);
       if (signal.aborted) break;
+      slow = 0;
       // Where it was redirected to can be known already.
       const key = pageKey(got.url);
       const known = key !== pageKey(url) && scan.seen.includes(key);
@@ -269,17 +279,31 @@ export async function runScan(scan: Scan, deps: Deps, signal: AbortSignal): Prom
           await deps.save(scan);
           return scan;
         }
+        // Never sooner than the site asks for.
+        const ms = Math.max(pause, (err as FetchError).wait ?? 0);
+        scan.until = Date.now() + ms;
         await deps.save(scan);
         try {
-          // Never sooner than the site asks for.
-          await deps.wait(Math.max(pause, (err as FetchError).wait ?? 0), signal);
+          await deps.wait(ms, signal);
         } catch {
           break;
         }
+        delete scan.until;
+        await deps.save(scan);
         continue;
       }
-      scan.queue.shift();
-      scan.opened++;
+      // Once it was got, it is no longer in the queue: the first is another page.
+      if (scan.queue[0] === next) {
+        slow = problem === 'slow' ? slow + 1 : 0;
+        if (slow >= MAX_SLOW) {
+          scan.state = 'paused';
+          scan.problem = problem;
+          await deps.save(scan);
+          return scan;
+        }
+        scan.queue.shift();
+        scan.opened++;
+      }
       scan.skipped.failed++;
       await deps.onFailed(url, problem);
     }
